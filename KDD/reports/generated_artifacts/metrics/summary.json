@@ -1,0 +1,76 @@
+{
+  "project": "KDD Grocery Market Basket Analysis",
+  "dataset": "Kaggle heeraldedhia/groceries-dataset",
+  "source": "Kaggle heeraldedhia/groceries-dataset",
+  "source_sha256": "009a65ac0b8d8679b2a3fbc6c491aea307a42ad928f348c5add75e899c9c54fd",
+  "generated_utc": "2026-11-03T19:25:02.662309+00:00",
+  "dataset_counts": {
+    "purchase_lines": 38765,
+    "clean_lines": 38006,
+    "unique_customers": 3898,
+    "distinct_items": 167,
+    "baskets_total": 14963,
+    "baskets_train": 9399,
+    "baskets_validation": 2771,
+    "baskets_test": 2793,
+    "train_end": "2015-03-13",
+    "validation_end": "2015-08-05",
+    "test_start": "2015-08-06",
+    "share_single_item_train": 0.014682413022661985,
+    "mean_basket_size_train": 2.3438663687626344
+  },
+  "data_quality": {
+    "raw_purchase_lines": 38765,
+    "null_by_column": {
+      "Date": 0,
+      "Member_number": 0,
+      "itemDescription": 0
+    },
+    "invalid_rows_excluded": 0,
+    "duplicate_member_date_item_lines": 759,
+    "unique_members": 3898,
+    "unique_items": 167,
+    "clean_unique_member_date_item_lines": 38006,
+    "date_min": "2014-01-01",
+    "date_max": "2015-12-30",
+    "source": "Kaggle heeraldedhia/groceries-dataset",
+    "data_file_sha256": "009a65ac0b8d8679b2a3fbc6c491aea307a42ad928f348c5add75e899c9c54fd"
+  },
+  "frozen_thresholds": {
+    "min_support": 0.003,
+    "min_confidence": 0.1,
+    "min_lift": 1.01,
+    "min_joint_count": 10,
+    "max_itemset_length": 3
+  },
+  "train_n_itemsets": 165,
+  "train_n_rules": 3,
+  "validation_rule_only_hit_at_3": 0.006569343065693431,
+  "validation_hybrid_hit_at_3": 0.18503649635036495,
+  "validation_popularity_hit_at_3": 0.18503649635036495,
+  "heldout_policy_metrics": {
+    "Popularity top-3 baseline": {
+      "n_evaluable_baskets": 2757,
+      "hit_at_3": 0.18498367791077258,
+      "rule_coverage": 0.0
+    },
+    "Apriori rules only": {
+      "n_evaluable_baskets": 2757,
+      "hit_at_3": 0.003264417845484222,
+      "rule_coverage": 0.09140369967355821
+    },
+    "Apriori rules + popularity fallback": {
+      "n_evaluable_baskets": 2757,
+      "hit_at_3": 0.18498367791077258,
+      "rule_coverage": 0.09140369967355821
+    }
+  },
+  "limitations": [
+    "No receipt IDs: member+date is a proxy for a basket",
+    "Repeats represent presence, not quantities or spend",
+    "No within-basket timestamps or purchase sequence",
+    "Test-period offline basket-completion is not an online retail A/B test",
+    "Observed co-occurrence does not establish causal uplift",
+    "Future distribution changes may reduce stability"
+  ]
+}

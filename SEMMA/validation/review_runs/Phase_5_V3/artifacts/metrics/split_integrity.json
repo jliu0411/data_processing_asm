@@ -1,0 +1,15 @@
+{
+  "strict_timestamp_order": true,
+  "rows_retained": 284807,
+  "membership_digests": {
+    "train": "2bdd4f64c87b5e00df137fc65da681d7fa8fddda6bee7353942133ca5b1e0440",
+    "validation": "c323e932aaf0a31757a914de6298237132cd7140ac0b7df0e4baf6dc27a0f0f4",
+    "test": "4ac14bb1d20a474b0ed699c7a1a97d3beee5f94c0705bb599e48a953e9dd3057"
+  },
+  "feature_signature_overlap": {
+    "train__validation": 274,
+    "train__test": 312,
+    "validation__test": 872
+  },
+  "interpretation": "Label-blind repeated anonymized signatures are ambiguous; collisions possible; no events deduplicated or labels used to redesign partitions."
+}

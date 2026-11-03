@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "timestamp_utc": "2026-11-03T18:11:39.726241+00:00",
+  "sklearn": "1.6.1",
+  "all_historical_test_metrics_match": true,
+  "historical_top_k_results_match": true,
+  "test_rows": 56962,
+  "model_sha256": "ae0ca1af424c85e6d98923b39593736a6f35aef1ac325e9e7c40c2e9c30a6fb1",
+  "scope": "Unchanged original uploaded model; V1 row-count split; separate from corrected V3 outputs"
+}

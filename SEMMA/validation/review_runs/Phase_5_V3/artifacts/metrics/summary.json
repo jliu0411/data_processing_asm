@@ -1,0 +1,174 @@
+{
+  "source": "https://storage.googleapis.com/download.tensorflow.org/data/creditcard.csv",
+  "dataset_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+  "rows": 284807,
+  "fraud_count": 492,
+  "fraud_prevalence": 0.001727485630620034,
+  "split": [
+    {
+      "split": "train",
+      "rows": 170888,
+      "fraud": 360.0,
+      "fraud_rate": 0.002106642947427555,
+      "first_time": 0.0,
+      "last_time": 120396.0
+    },
+    {
+      "split": "validation",
+      "rows": 56957,
+      "fraud": 57.0,
+      "fraud_rate": 0.0010007549554927402,
+      "first_time": 120397.0,
+      "last_time": 145247.0
+    },
+    {
+      "split": "test",
+      "rows": 56962,
+      "fraud": 75.0,
+      "fraud_rate": 0.001316667251852112,
+      "first_time": 145248.0,
+      "last_time": 172792.0
+    }
+  ],
+  "selected_config": "LogReg_C0.1",
+  "selected_family": "LogisticRegression",
+  "validation_model_ap": 0.7554064253893226,
+  "selected_validation_f2_threshold": 0.9998121282467486,
+  "test_metrics": {
+    "accuracy": 0.9993153330290369,
+    "precision": 0.7571428571428571,
+    "recall": 0.7066666666666667,
+    "f1": 0.7310344827586207,
+    "f2": 0.7162162162162162,
+    "average_precision": 0.7460749713655251,
+    "brier": 0.024061882029594375,
+    "flagged_count": 70,
+    "roc_auc": 0.9818083803563791,
+    "flagged_fraction": 0.0012288894350619712
+  },
+  "test_baseline": {
+    "accuracy": 0.9986833327481479,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "f2": 0.0,
+    "average_precision": 0.001316667251852112,
+    "brier": 0.0013155577007996128,
+    "flagged_count": 0,
+    "roc_auc": 0.5,
+    "flagged_fraction": 0.0
+  },
+  "test_confusion_counts": {
+    "tn": 56870,
+    "fp": 17,
+    "fn": 22,
+    "tp": 53
+  },
+  "test_capacity": [
+    {
+      "reviewed": 285,
+      "fraud_found": 64,
+      "precision_at_k": 0.22456140350877193,
+      "recall_at_k": 0.8533333333333334,
+      "review_fraction": 0.005,
+      "lift": 170.5528888888889
+    },
+    {
+      "reviewed": 570,
+      "fraud_found": 65,
+      "precision_at_k": 0.11403508771929824,
+      "recall_at_k": 0.8666666666666667,
+      "review_fraction": 0.01,
+      "lift": 86.60888888888888
+    }
+  ],
+  "uncertainty": {
+    "conditional_binomial_precision_95pct": [
+      0.639884758007587,
+      0.8517109722037493
+    ],
+    "conditional_binomial_recall_95pct": [
+      0.5902166511126432,
+      0.80619071553584
+    ],
+    "caveat": "Exact binomial intervals assume independent cases; transactions may be dependent and this dataset spans just two days.",
+    "conditional_ranking_bootstrap": {
+      "draws": 500,
+      "seed": 42,
+      "method": "IID paired-row percentile bootstrap with fixed fitted model/threshold, reranked top-k; does not capture card dependence, training/selection variability or future drift",
+      "intervals": {
+        "average_precision": {
+          "lower_95": 0.6265362736848673,
+          "upper_95": 0.8517152358046136
+        },
+        "precision_at_top_0_5_percent": {
+          "lower_95": 0.1649122807017544,
+          "upper_95": 0.27903508771929814
+        },
+        "recall_at_top_0_5_percent": {
+          "lower_95": 0.7703754984492689,
+          "upper_95": 0.922077922077922
+        },
+        "lift_at_top_0_5_percent": {
+          "lower_95": 153.97238295672724,
+          "upper_95": 184.2926406926407
+        }
+      }
+    }
+  },
+  "note": "True ULB data only if SEMMA_SMOKE_TEST is unset and original dataset assertions passed.",
+  "execution_utc": "2026-11-03T18:11:45.885008+00:00",
+  "runtime_versions": {
+    "numpy": "2.4.2",
+    "pandas": "2.3.3",
+    "scipy": "1.17.0",
+    "scikit-learn": "1.8.0",
+    "matplotlib": "3.10.8",
+    "joblib": "1.5.3",
+    "python": "3.14.0"
+  },
+  "selection_freeze": {
+    "selected_config": "LogReg_C0.1",
+    "selected_family": "LogisticRegression",
+    "threshold": 0.9998121282467486,
+    "validation_ap": 0.7554064253893226,
+    "model_parameters": {
+      "C": 0.1,
+      "class_weight": "balanced",
+      "dual": false,
+      "fit_intercept": true,
+      "intercept_scaling": 1,
+      "l1_ratio": 0.0,
+      "max_iter": 1200,
+      "n_jobs": null,
+      "penalty": "deprecated",
+      "random_state": 42,
+      "solver": "lbfgs",
+      "tol": 0.0001,
+      "verbose": 0,
+      "warm_start": false
+    },
+    "runtime_versions": {
+      "numpy": "2.4.2",
+      "pandas": "2.3.3",
+      "scipy": "1.17.0",
+      "scikit-learn": "1.8.0",
+      "matplotlib": "3.10.8",
+      "joblib": "1.5.3",
+      "python": "3.14.0"
+    },
+    "dataset_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+    "frozen_utc": "2026-11-03T18:11:39.133792+00:00",
+    "selection_rule": "mean CV AP per family, validation AP across family, validation F2 then precision then threshold",
+    "cv_policy": "two expanding folds grouped by identical Time; zero embargo; label availability unknown",
+    "test_status": "Uploaded original results already exposed; corrected final time window unchanged"
+  },
+  "test_status": "Previously exposed V1 test; unchanged final time window, corrected protocol replay",
+  "acceptance": {
+    "ap_at_least_0_10": true,
+    "recall_at_top_0_5_percent_at_least_0_40": true,
+    "business_approval": "not established",
+    "production_release": "not approved",
+    "probability_quality": "Model Brier is worse than training-prior baseline; no calibration certification"
+  }
+}

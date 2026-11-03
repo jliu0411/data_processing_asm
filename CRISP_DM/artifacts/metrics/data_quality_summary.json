@@ -1,0 +1,12 @@
+{
+  "rows": 7043,
+  "source_columns": 21,
+  "duplicate_ids": 0,
+  "duplicate_rows": 0,
+  "missing_numeric_totals": 11,
+  "missing_totals_at_zero_tenure": 11,
+  "class_counts": {
+    "No": 5174,
+    "Yes": 1869
+  }
+}

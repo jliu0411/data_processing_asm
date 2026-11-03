@@ -1,0 +1,8 @@
+{
+  "inspected_utc": "2026-11-03T19:34:21.658073+00:00",
+  "archive_sha256": "2ce4137d899dccfcaa4969b5c675eb425ea23702e2da698d183b7f06c374e7bc",
+  "historical_source_sha256": "009a65ac0b8d8679b2a3fbc6c491aea307a42ad928f348c5add75e899c9c54fd",
+  "acquired_Kaggle_sha256": "009a65ac0b8d8679b2a3fbc6c491aea307a42ad928f348c5add75e899c9c54fd",
+  "test_status": "Original uploaded test metrics exposed before revised analysis; future execution is reproducibility/protocol checking, not independent clean confirmation.",
+  "original_metric_note": "Hybrid equals popularity; no improvement may be invented."
+}

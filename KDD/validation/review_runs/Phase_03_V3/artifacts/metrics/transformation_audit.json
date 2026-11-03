@@ -1,0 +1,17 @@
+{
+  "unit": "distinct products per member+calendar date; not a verified receipt",
+  "row_order": "deterministic member lexical order then date within each period; not within-basket purchase sequence",
+  "member_overlap": {
+    "train__validation": 1783,
+    "train__test": 1811,
+    "validation__test": 996
+  },
+  "membership_digests": {
+    "train": "b368fd3e78567f2eabe91f8864415e6b7a909ae0474f6afc2ce9625eea06be8e",
+    "validation": "02c17a201c9cd38ae7e13f4ee845ee264b955fd9628a19f885bd2c15a763c298",
+    "test": "b86a8c045f52539d81076d7a9c9f100835323418f181ee59e8eab553ef191ae9"
+  },
+  "no_customer_identity_features": true,
+  "no_date_overlap": true,
+  "clean_presence_lines_accounted_for": 38006
+}

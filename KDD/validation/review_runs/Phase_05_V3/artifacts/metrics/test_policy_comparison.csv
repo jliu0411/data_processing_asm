@@ -1,0 +1,4 @@
+policy,n_evaluable_baskets,hit_at_k,rule_coverage,k
+Popularity top-3 baseline,2757,0.18498367791077258,0.0,3
+Apriori rules only,2757,0.003264417845484222,0.09140369967355821,3
+Apriori rules + popularity fallback,2757,0.18498367791077258,0.09140369967355821,3

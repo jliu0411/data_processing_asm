@@ -1,0 +1,36 @@
+{
+  "selected_config": "LogReg_C0.1",
+  "selected_family": "LogisticRegression",
+  "threshold": 0.9998121282467486,
+  "validation_ap": 0.7554064253893226,
+  "model_parameters": {
+    "C": 0.1,
+    "class_weight": "balanced",
+    "dual": false,
+    "fit_intercept": true,
+    "intercept_scaling": 1,
+    "l1_ratio": 0.0,
+    "max_iter": 1200,
+    "n_jobs": null,
+    "penalty": "deprecated",
+    "random_state": 42,
+    "solver": "lbfgs",
+    "tol": 0.0001,
+    "verbose": 0,
+    "warm_start": false
+  },
+  "runtime_versions": {
+    "numpy": "2.4.2",
+    "pandas": "2.3.3",
+    "scipy": "1.17.0",
+    "scikit-learn": "1.8.0",
+    "matplotlib": "3.10.8",
+    "joblib": "1.5.3",
+    "python": "3.14.0"
+  },
+  "dataset_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+  "frozen_utc": "2026-11-03T18:08:54.302198+00:00",
+  "selection_rule": "mean CV AP per family, validation AP across family, validation F2 then precision then threshold",
+  "cv_policy": "two expanding folds grouped by identical Time; zero embargo; label availability unknown",
+  "test_status": "Uploaded original results already exposed; corrected final time window unchanged"
+}

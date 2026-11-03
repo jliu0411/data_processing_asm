@@ -1,0 +1,3 @@
+model,cv_average_precision,cv_roc_auc,cv_ap_std,train_average_precision,best_params
+RandomForest,0.6709432187200299,0.846372819619203,0.0011250337608797291,0.7689469058665793,"{'model__max_depth': 8, 'model__min_samples_leaf': 6}"
+LogisticRegression,0.6627204735361145,0.8470954744954954,0.01088410147930772,0.6736656851352169,{'model__C': 1.0}

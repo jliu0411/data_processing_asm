@@ -1,0 +1,11 @@
+{
+  "conditional_binomial_precision_95pct": [
+    0.639884758007587,
+    0.8517109722037493
+  ],
+  "conditional_binomial_recall_95pct": [
+    0.5902166511126432,
+    0.80619071553584
+  ],
+  "caveat": "Exact binomial intervals assume independent cases; transactions may be dependent and this dataset spans just two days."
+}

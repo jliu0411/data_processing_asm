@@ -1,0 +1,4 @@
+antecedent,consequent,train_joint_count,train_confidence,train_lift,validation_antecedent_count,validation_joint_count,validation_support,validation_confidence,validation_lift,validation_baskets,validation_consequent_count,validation_consequent_support,no_validation_antecedent,validation_low_joint_count
+fruit/vegetable juice,rolls/buns,39,0.11370262390670553,1.0960932944606412,88,11,0.003969686033922772,0.125,1.0039855072463768,2771,345,0.12450378924575965,False,False
+bottled beer,whole milk,57,0.14690721649484537,1.0872290770354738,139,28,0.010104655359076146,0.2014388489208633,1.0492237788716394,2771,532,0.19198845182244678,False,False
+pip fruit,rolls/buns,41,0.10789473684210527,1.0401052631578946,173,22,0.007939372067845544,0.12716763005780346,1.0213956605512273,2771,345,0.12450378924575965,False,False

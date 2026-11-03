@@ -1,0 +1,106 @@
+{
+  "selected_model": "LogisticRegression",
+  "selected_threshold": 0.3,
+  "n_train": 4225,
+  "n_validation": 1409,
+  "n_test": 1409,
+  "prevalence_test": 0.2654364797728886,
+  "test_metrics": {
+    "accuracy": 0.6586231369765791,
+    "precision": 0.4335403726708075,
+    "recall": 0.9331550802139037,
+    "f1": 0.5920271416454622,
+    "f2": 0.7583659278574533,
+    "roc_auc": 0.8426748301428608,
+    "average_precision": 0.6333574108320968,
+    "brier": 0.1676663316360661,
+    "positive_predictions": 805
+  },
+  "test_baseline": {
+    "accuracy": 0.7345635202271115,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "f2": 0.0,
+    "roc_auc": 0.5,
+    "average_precision": 0.2654364797728886,
+    "brier": 0.19497996730765563,
+    "positive_predictions": 0
+  },
+  "data_source": "https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv",
+  "seed": 42,
+  "generated_utc": "2026-11-03T16:46:54.170013+00:00",
+  "acceptance": {
+    "ap_exceeds_baseline": true,
+    "roc_auc_above_0_70": true,
+    "business_readiness": "not established",
+    "production_release": "not approved"
+  },
+  "evaluation_status": "Previously exposed test; frozen-design reproducibility replay",
+  "dataset_sha256": "16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91",
+  "runtime_versions": {
+    "numpy": "2.4.2",
+    "pandas": "2.3.3",
+    "scipy": "1.17.0",
+    "scikit-learn": "1.8.0",
+    "matplotlib": "3.10.8",
+    "joblib": "1.5.3",
+    "python": "3.14.0"
+  },
+  "top_decile": {
+    "top_10_percent_count": 141,
+    "precision_at_10_percent": 0.75177304964539,
+    "lift_at_10_percent": 2.832214510562445
+  },
+  "conditional_bootstrap": {
+    "resamples": 500,
+    "seed": 42,
+    "method": "IID paired-row percentile bootstrap, fixed pipeline and threshold; not retraining or prospective uncertainty",
+    "intervals": {
+      "accuracy": {
+        "lower_95": 0.6330731014904187,
+        "upper_95": 0.6827537260468417
+      },
+      "precision": {
+        "lower_95": 0.39519618239660653,
+        "upper_95": 0.4672845733501471
+      },
+      "recall": {
+        "lower_95": 0.9052607253547931,
+        "upper_95": 0.9555860168262257
+      },
+      "f1": {
+        "lower_95": 0.5535560076170665,
+        "upper_95": 0.6230464358394171
+      },
+      "f2": {
+        "lower_95": 0.7250676225510074,
+        "upper_95": 0.7840734468365703
+      },
+      "roc_auc": {
+        "lower_95": 0.819507869122516,
+        "upper_95": 0.864418572189833
+      },
+      "average_precision": {
+        "lower_95": 0.5811685517656163,
+        "upper_95": 0.6855800964385721
+      },
+      "brier": {
+        "lower_95": 0.15617743042772772,
+        "upper_95": 0.1792356792025118
+      },
+      "positive_predictions": {
+        "lower_95": 764.475,
+        "upper_95": 842.0
+      },
+      "precision_at_10_percent": {
+        "lower_95": 0.6808510638297872,
+        "upper_95": 0.8264184397163119
+      },
+      "lift_at_10_percent": {
+        "lower_95": 2.5334285620641386,
+        "upper_95": 3.1771454679769544
+      }
+    }
+  }
+}

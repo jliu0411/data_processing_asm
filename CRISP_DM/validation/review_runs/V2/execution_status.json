@@ -1,0 +1,11 @@
+{
+  "stage": "V2",
+  "started_utc": "2026-11-03T16:42:22.069015+00:00",
+  "python": "3.14.0 (tags/v3.14.0:ebf955d, Oct  7 2025, 10:15:03) [MSC v.1944 64 bit (AMD64)]",
+  "real_data": true,
+  "environment": "Local Windows fresh Jupyter kernel, not Google Colab",
+  "success": true,
+  "elapsed_seconds": 11.335,
+  "executed_code_cells": 17,
+  "total_code_cells": 17
+}

@@ -1,0 +1,8 @@
+{
+  "rows": 170888,
+  "missing_cells": 0,
+  "exact_full_row_duplicates": 640,
+  "duplicate_without_label_including_time": 640,
+  "duplicate_model_vectors_excluding_time_and_label": 5263,
+  "policy": "No duplicate deletion: no event IDs or card IDs; repeated signatures may be genuine separate transactions."
+}

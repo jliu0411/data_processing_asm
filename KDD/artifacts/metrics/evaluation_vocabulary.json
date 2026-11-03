@@ -1,0 +1,12 @@
+{
+  "validation": {
+    "unique_items": 162,
+    "items_not_in_training": [],
+    "baskets_with_unseen_items": 0
+  },
+  "test": {
+    "unique_items": 161,
+    "items_not_in_training": [],
+    "baskets_with_unseen_items": 0
+  }
+}

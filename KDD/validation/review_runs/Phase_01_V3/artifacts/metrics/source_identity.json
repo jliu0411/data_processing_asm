@@ -1,0 +1,13 @@
+{
+  "source": "heeraldedhia/groceries-dataset",
+  "method": "Direct public Kaggle dataset API download; https://www.kaggle.com/api/v1/datasets/download/heeraldedhia/groceries-dataset",
+  "file": "C:\\Users\\James\\OneDrive\\Desktop\\vscode files\\data_processing_asm\\KDD\\data\\raw\\Groceries_dataset.csv",
+  "sha256": "009a65ac0b8d8679b2a3fbc6c491aea307a42ad928f348c5add75e899c9c54fd",
+  "rows": 38765,
+  "columns": [
+    "Member_number",
+    "Date",
+    "itemDescription"
+  ],
+  "matches_preserved_original": true
+}

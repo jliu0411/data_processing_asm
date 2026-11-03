@@ -1,0 +1,17 @@
+{
+  "raw_purchase_lines": 38765,
+  "null_by_column": {
+    "Date": 0,
+    "Member_number": 0,
+    "itemDescription": 0
+  },
+  "invalid_rows_excluded": 0,
+  "duplicate_member_date_item_lines": 759,
+  "unique_members": 3898,
+  "unique_items": 167,
+  "clean_unique_member_date_item_lines": 38006,
+  "date_min": "2014-01-01",
+  "date_max": "2015-12-30",
+  "source": "Kaggle heeraldedhia/groceries-dataset",
+  "data_file_sha256": "009a65ac0b8d8679b2a3fbc6c491aea307a42ad928f348c5add75e899c9c54fd"
+}

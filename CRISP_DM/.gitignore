@@ -1,0 +1,9 @@
+__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/
+*.pyc
+.DS_Store
+.env
+# Large user-downloaded dataset, notebooks fetch their own input
+data/raw/*.csv
+# Keep generated artifacts only after real-data execution and verification

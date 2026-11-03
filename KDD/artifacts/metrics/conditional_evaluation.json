@@ -1,0 +1,28 @@
+{
+  "member_clusters": 1971,
+  "draws": 500,
+  "seed": 42,
+  "method": "Fixed-rule/fixed-mask member-cluster percentile bootstrap; assumes exchangeable member clusters, does not capture shared calendar/store effects, selection variability or new masking draws",
+  "intervals": {
+    "popularity_hit_at_3": {
+      "lower_95": 0.17210404509784155,
+      "upper_95": 0.19914967387261903
+    },
+    "rules_only_hit_at_3": {
+      "lower_95": 0.001443172941727855,
+      "upper_95": 0.005446926214189004
+    },
+    "hybrid_hit_at_3": {
+      "lower_95": 0.17210404509784155,
+      "upper_95": 0.19914967387261903
+    },
+    "hybrid_minus_popularity": {
+      "lower_95": 0.0,
+      "upper_95": 0.0
+    }
+  },
+  "identical_recommendation_sets": 2757,
+  "hybrid_only_hits": 0,
+  "popularity_only_hits": 0,
+  "interpretation": "A zero conditional difference interval does not prove population equivalence or no possible future gain."
+}

@@ -1,0 +1,1505 @@
+--- V1_original/deployment/app.py
++++ Phase_05_V2/deployment/app.py
+@@ -1,25 +1,22 @@
+-"""Educational Streamlit demo: streamlit run deployment/app.py"""
+-import json, sys
++"""Local educational JSON rule demo."""
++import sys
+ from pathlib import Path
++ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
+ import streamlit as st
+-ROOT=Path(__file__).resolve().parents[1]
+-sys.path.insert(0,str(ROOT))
+-from src.kdd_utils import recommend
+-
++from src.rule_bundle import load_bundle,suggest
+ st.set_page_config(page_title='KDD Grocery Basket Association Rules',layout='centered')
+ st.title('Grocery basket-completion demo')
+-st.caption('An offline co-occurrence demonstration, not proven retail uplift or a real deployment.')
+-model_path=ROOT/'artifacts/models/kdd_rule_bundle.json'
+-if not model_path.exists():
+-    st.error('Run the notebook on the real Kaggle data, then copy the resulting models/ folder into artifacts/.')
+-    st.stop()
+-model=json.loads(model_path.read_text())
++st.caption('Offline co-occurrence demonstration. Hybrid did not improve the evaluated popularity baseline; no causal uplift is demonstrated.')
++try:model=load_bundle()
++except (ValueError,OSError,TypeError,KeyError) as error:
++ st.error(f'Cannot load valid local rule bundle: {error}');st.stop()
+ items=st.multiselect('Products already in the basket',options=model['items'],default=[])
+ count=st.slider('Number of suggestions',min_value=1,max_value=10,value=3)
+ fallback=st.checkbox('Fill uncovered suggestions with popular products',value=True)
+ if st.button('Suggest complementary items',disabled=not items):
+-    suggestions=recommend(items,model['rules'],model['popular_items'],k=count,fallback=fallback)
+-    if suggestions:
+-        for i,s in enumerate(suggestions,1):st.write(f'{i}. {s}')
+-    else:st.info('No applicable rules for this basket under the selected filters.')
+-    st.caption('Scores are association heuristics; do not interpret them as causal sales gains.')
++ try:suggestions=suggest(items,model,count,fallback)
++ except (ValueError,TypeError,KeyError) as error:st.error(str(error));st.stop()
++ if suggestions:
++  for i,item in enumerate(suggestions,1):st.write(f'{i}. {item}')
++ else:st.info('No applicable rules under the selected filters.')
++ st.caption('Association heuristics do not measure incremental sales or accepted recommendations.')
+--- V1_original/notebooks/01_KDD_Groceries_Market_Basket.ipynb
++++ Phase_05_V2/notebooks/01_KDD_Groceries_Market_Basket.ipynb
+@@ -2,7 +2,7 @@
+  "cells": [
+   {
+    "cell_type": "markdown",
+-   "id": "54414c11",
++   "id": "original-00",
+    "metadata": {},
+    "source": [
+     "# KDD Project — Discovering Grocery Purchasing Associations\n",
+@@ -19,7 +19,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "44bf83b1",
++   "id": "original-01",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -35,12 +35,16 @@
+     "ART=Path(os.getenv('KDD_ARTIFACT_DIR','artifacts'))\n",
+     "for d in ['figures','metrics','models']:(ART/d).mkdir(parents=True,exist_ok=True)\n",
+     "print('Python',sys.version.split()[0],'pandas',pd.__version__)\n",
+-    "print('Artifacts directory',ART.resolve())"
++    "print('Artifacts directory',ART.resolve())\n",
++    "from importlib.metadata import version\n",
++    "RUNTIME={name:version(name) for name in ['numpy','pandas','matplotlib','scipy']}\n",
++    "RUNTIME['python']=sys.version.split()[0]\n",
++    "(ART/'metrics/runtime_versions.json').write_text(json.dumps(RUNTIME,indent=2),encoding='utf-8')\n"
+    ]
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "f019f83e",
++   "id": "original-02",
+    "metadata": {},
+    "source": [
+     "## Stage 1 — Selection\n",
+@@ -49,13 +53,15 @@
+     "\n",
+     "**2. Select the data:** The Kaggle dataset consists of purchase-line records with `Member_number`, `Date` (day-month-year), and `itemDescription`. One line is **not** necessarily a receipt. We reconstruct a proxy basket per `(Member_number, Date)`; separate visits on the same day cannot be disentangled. The same member may legitimately appear across many dates.\n",
+     "\n",
+-    "**3. Collect provenance:** Use Kaggle directly when possible. Optional fallback is a public copy with matching schema; validate row counts against the data card before interpreting results. No private customer data are included in the project files."
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "9b7438d7",
++    "**3. Collect provenance:** Use Kaggle directly when possible. Optional fallback is a public copy with matching schema; validate row counts against the data card before interpreting results. No private customer data are included in the project files.\n",
++    "\n",
++    "Review V3: original uploaded test results are exposed. Replays retain the source, proxy basket unit, date split, grids, scoring formula and one-item masking policy. Equality with popularity is a negative improvement finding, not evidence of online effectiveness. Source hashes and local runtime are recorded; changed versions must be labelled explicitly."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-03",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -89,12 +95,36 @@
+     "source_sha256=hashlib.sha256(DATA_FILE.read_bytes()).hexdigest()\n",
+     "print('Source:', DATA_PROVENANCE, 'file:',DATA_FILE,'SHA256:',source_sha256)\n",
+     "print('Raw purchase lines:',len(raw),'columns:',list(raw.columns))\n",
+-    "display(raw.head(5))"
++    "display(raw.head(5))\n",
++    "EXPECTED_SOURCE_SHA256='009a65ac0b8d8679b2a3fbc6c491aea307a42ad928f348c5add75e899c9c54fd'\n",
++    "if set(raw.columns)!={'Member_number','Date','itemDescription'} or len(raw)!=38765:\n",
++    "    raise ValueError('Unexpected original Groceries dimensions/schema; audit source version')\n",
++    "if source_sha256 != EXPECTED_SOURCE_SHA256:\n",
++    "    raise ValueError('Input differs from the preserved Kaggle snapshot; verify changed version explicitly')\n",
++    "acquisition_file=DATA_FILE.parent/'acquisition.json'\n",
++    "if acquisition_file.exists():\n",
++    "    acquisition=json.loads(acquisition_file.read_text(encoding='utf-8'))\n",
++    "    if acquisition.get('sha256')==source_sha256:DATA_PROVENANCE=acquisition['method']+'; '+acquisition['url']\n",
++    "source_record={'source':'heeraldedhia/groceries-dataset','method':DATA_PROVENANCE,\n",
++    " 'file':str(DATA_FILE),'sha256':source_sha256,'rows':len(raw),'columns':list(raw.columns),\n",
++    " 'matches_preserved_original':source_sha256==EXPECTED_SOURCE_SHA256}\n",
++    "(ART/'metrics/source_identity.json').write_text(json.dumps(source_record,indent=2),encoding='utf-8')\n",
++    "\n",
++    "STUDY_PROTOCOL={'unit':'unique item presence per Member_number and calendar Date; proxy receipt',\n",
++    " 'date_partition_fractions':[.6,.2,.2],'max_itemset_length':3,\n",
++    " 'support_grid':[.0015,.003,.005],'confidence_grid':[.05,.10,.15],\n",
++    " 'minimum_lift':1.01,'minimum_joint_count':10,'k':3,'validation_mask_seed':42,'test_mask_seed':43,\n",
++    " 'ranking':'confidence * log1p(lift) * sqrt(training joint count); alphabetical product tie break',\n",
++    " 'selection':'validation hybrid hit@3, rules-only hit@3, coverage, then stronger support; preserve confidence grid order on ties',\n",
++    " 'comparison':'Popularity only, rules only, and identical rules plus training popularity fallback',\n",
++    " 'decision':'No demonstrated offline improvement if hybrid does not beat popularity; no online/causal benefit inferred',\n",
++    " 'test_status':'Uploaded original test metrics already exposed; later runs are fixed-protocol replays, not independent confirmations'}\n",
++    "(ART/'metrics/study_protocol.json').write_text(json.dumps(STUDY_PROTOCOL,indent=2),encoding='utf-8')\n"
+    ]
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "ccdb2b2c",
++   "id": "original-04",
+    "metadata": {},
+    "source": [
+     "## Stage 2 — Preprocessing\n",
+@@ -105,7 +135,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "bffeeecb",
++   "id": "original-05",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -127,30 +157,46 @@
+     "\n",
+     "\n",
+     "def clean_groceries(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:\n",
+-    "    \"\"\"Clean member/date/item records without interpreting repeated lines as bad data.\"\"\"\n",
+-    "    missing = REQUIRED - set(raw.columns)\n",
+-    "    if missing:\n",
+-    "        raise ValueError(f\"Required columns absent: {sorted(missing)}\")\n",
+-    "    df = raw[list(sorted(REQUIRED))].copy()\n",
+-    "    n_rows = len(df)\n",
+-    "    null_by_col = {c: int(df[c].isna().sum()) for c in sorted(REQUIRED)}\n",
+-    "    df[\"Member_number\"] = df[\"Member_number\"].astype(\"string\").str.strip()\n",
+-    "    df[\"itemDescription\"] = df[\"itemDescription\"].astype(\"string\").str.strip().str.lower()\n",
+-    "    df[\"Date\"] = pd.to_datetime(df[\"Date\"], format=\"%d-%m-%Y\", errors=\"coerce\")\n",
+-    "    invalid = df[\"Member_number\"].isna() | df[\"Member_number\"].eq(\"\") | df[\"itemDescription\"].isna() | df[\"itemDescription\"].eq(\"\") | df[\"Date\"].isna()\n",
+-    "    bad = int(invalid.sum())\n",
+-    "    df = df.loc[~invalid].copy()\n",
+-    "    repeat_rows = int(df.duplicated([\"Member_number\", \"Date\", \"itemDescription\"]).sum())\n",
+-    "    df = df.drop_duplicates([\"Member_number\", \"Date\", \"itemDescription\"])\n",
+-    "    assert df.notna().all().all()\n",
+-    "    audit = {\"raw_purchase_lines\": n_rows, \"null_by_column\": null_by_col,\n",
+-    "             \"invalid_rows_excluded\": bad, \"duplicate_member_date_item_lines\": repeat_rows,\n",
+-    "             \"unique_members\": int(df[\"Member_number\"].nunique()),\n",
+-    "             \"unique_items\": int(df[\"itemDescription\"].nunique()),\n",
+-    "             \"clean_unique_member_date_item_lines\": len(df),\n",
+-    "             \"date_min\": df[\"Date\"].min().date().isoformat() if len(df) else None,\n",
+-    "             \"date_max\": df[\"Date\"].max().date().isoformat() if len(df) else None}\n",
+-    "    return df, audit\n",
++    "    \"\"\"Conservative label cleaning; audit exclusions and binary-presence collapse.\"\"\"\n",
++    "    if not isinstance(raw,pd.DataFrame) or raw.empty:\n",
++    "        raise ValueError('Nonempty purchase-line table required')\n",
++    "    if not raw.columns.is_unique:\n",
++    "        raise ValueError('Duplicate column names are ambiguous')\n",
++    "    missing=REQUIRED-set(raw.columns)\n",
++    "    if missing:raise ValueError(f'Required columns absent: {sorted(missing)}')\n",
++    "    df=raw[sorted(REQUIRED)].copy().reset_index(drop=True)\n",
++    "    null_by_col={name:int(df[name].isna().sum()) for name in sorted(REQUIRED)}\n",
++    "    original_products=df.itemDescription.astype('string')\n",
++    "    df['Member_number']=df.Member_number.astype('string').str.strip()\n",
++    "    df['itemDescription']=original_products.str.strip().str.lower()\n",
++    "    df['Date']=pd.to_datetime(df.Date,format='%d-%m-%Y',errors='coerce')\n",
++    "    reasons={'missing_member':df.Member_number.isna(),\n",
++    "      'blank_member':df.Member_number.eq('').fillna(False),\n",
++    "      'missing_item':df.itemDescription.isna(),'blank_item':df.itemDescription.eq('').fillna(False),\n",
++    "      'invalid_or_missing_date':df.Date.isna()}\n",
++    "    invalid=pd.DataFrame(reasons).any(axis=1)\n",
++    "    excluded=[{'source_row_position':int(i),'reasons':[key for key,flag in reasons.items() if bool(flag.iloc[i])]} for i in range(len(df)) if invalid.iloc[i]]\n",
++    "    df=df.loc[~invalid].copy()\n",
++    "    repeats=df.duplicated(['Member_number','Date','itemDescription'])\n",
++    "    collapsed_positions=df.index[repeats].astype(int).tolist()\n",
++    "    first_positions=pd.Series(df.index,index=df.index).groupby([df.Member_number,df.Date,df.itemDescription],sort=False).transform('min')\n",
++    "    collapse_lineage=[{'source_row_position':int(i),'retained_source_row_position':int(first_positions.loc[i])} for i in collapsed_positions]\n",
++    "    # Keep exact raw variants; no fuzzy matching, punctuation stripping or stemming.\n",
++    "    variants={str(name):sorted(set(original_products.loc[group.index].dropna().tolist()))\n",
++    "              for name,group in df.groupby('itemDescription',sort=True)}\n",
++    "    collisions={name:names for name,names in variants.items() if len(names)>1}\n",
++    "    df=df.drop_duplicates(['Member_number','Date','itemDescription'])\n",
++    "    audit={'raw_purchase_lines':len(raw),'null_by_column':null_by_col,\n",
++    "      'invalid_rows_excluded':int(invalid.sum()),'invalid_reason_counts':{key:int(flag.sum()) for key,flag in reasons.items()},\n",
++    "      'reason_counts_overlap':True,'excluded_rows':excluded,'duplicate_member_date_item_lines':int(repeats.sum()),\n",
++    "      'collapsed_source_row_positions':collapsed_positions,'presence_collapse_lineage':collapse_lineage,'normalization_variant_collisions':collisions,\n",
++    "      'unique_members':int(df.Member_number.nunique()),'unique_items':int(df.itemDescription.nunique()),\n",
++    "      'clean_unique_member_date_item_lines':len(df),\n",
++    "      'date_min':df.Date.min().date().isoformat() if len(df) else None,\n",
++    "      'date_max':df.Date.max().date().isoformat() if len(df) else None,\n",
++    "      'collapse_policy':'Presence only; repeat lines may represent quantities or separate same-day visits, not errors'}\n",
++    "    assert len(raw)==len(df)+audit['invalid_rows_excluded']+audit['duplicate_member_date_item_lines']\n",
++    "    return df,audit\n",
+     "\n",
+     "\n",
+     "def build_baskets(clean: pd.DataFrame) -> pd.DataFrame:\n",
+@@ -169,6 +215,12 @@
+     "\n",
+     "def chronological_split(baskets: pd.DataFrame, train_frac: float = .6, val_frac: float = .2):\n",
+     "    \"\"\"Split by unique *dates*, no day shared across partitions.\"\"\"\n",
++    "    if not isinstance(baskets,pd.DataFrame) or baskets.empty or 'Date' not in baskets:\n",
++    "        raise ValueError('Nonempty basket frame with Date required')\n",
++    "    if not pd.api.types.is_datetime64_any_dtype(baskets.Date) or baskets.Date.isna().any():\n",
++    "        raise ValueError('Basket dates must be parsed datetime values without NaT')\n",
++    "    if not all(isinstance(v,(int,float,np.number)) and np.isscalar(v) and np.isfinite(v) for v in [train_frac,val_frac]):\n",
++    "        raise ValueError('Finite numeric fractions required')\n",
+     "    if train_frac <= 0 or val_frac <= 0 or train_frac + val_frac >= 1:\n",
+     "        raise ValueError(\"Invalid fractions\")\n",
+     "    ds = sorted(pd.to_datetime(baskets[\"Date\"].unique()))\n",
+@@ -183,23 +235,33 @@
+     "    if min(map(len, (tr, va, te))) == 0:\n",
+     "        raise ValueError(\"Empty partition; revise fractions\")\n",
+     "    assert tr.Date.max() < va.Date.min() and va.Date.max() < te.Date.min()\n",
++    "    assert len(tr)+len(va)+len(te)==len(baskets)\n",
+     "    return tr, va, te\n",
+     "\n",
+     "\n",
+     "def apriori_itemsets(transactions: Iterable[Iterable[str]], min_support: float = .003,\n",
+-    "                     max_len: int = 3) -> pd.DataFrame:\n",
++    "                     max_len: int = 3, min_count: int = 1) -> pd.DataFrame:\n",
+     "    \"\"\"Vertical TID-set Apriori; count each item no more than once per basket.\"\"\"\n",
+-    "    if not 0 < min_support <= 1 or max_len < 1:\n",
+-    "        raise ValueError(\"Invalid support or max_len\")\n",
+-    "    baskets = [frozenset(t) for t in transactions]\n",
++    "    if not isinstance(min_support,(int,float,np.number)) or not np.isfinite(min_support) or not 0<min_support<=1:\n",
++    "        raise ValueError('Invalid support')\n",
++    "    if any(not isinstance(v,(int,np.integer)) or isinstance(v,(bool,np.bool_)) or v<1 for v in [max_len,min_count]):\n",
++    "        raise ValueError('max_len and min_count must be positive integers')\n",
++    "    baskets=[]\n",
++    "    for transaction in transactions:\n",
++    "        if isinstance(transaction,(str,bytes)):\n",
++    "            raise ValueError('Each transaction must be an iterable of item labels, not a string')\n",
++    "        items=list(transaction)\n",
++    "        if any(not isinstance(item,str) or not item.strip() for item in items):\n",
++    "            raise ValueError('Nonblank string product labels required')\n",
++    "        baskets.append(frozenset(items))\n",
+     "    n = len(baskets)\n",
+     "    if not n:\n",
+     "        raise ValueError(\"No transactions\")\n",
+-    "    required = max(2, ceil(min_support*n - 1e-12))\n",
++    "    required = max(min_count, ceil(min_support*n - 1e-12))\n",
+     "    tids = defaultdict(set)\n",
+     "    for i, basket in enumerate(baskets):\n",
+     "        for item in basket:\n",
+-    "            tids[str(item)].add(i)\n",
++    "            tids[item].add(i)\n",
+     "    counts = {}\n",
+     "    prev = set()\n",
+     "    for item, ids in tids.items():\n",
+@@ -241,8 +303,21 @@
+     "def extract_rules(itemsets: pd.DataFrame, min_confidence: float = .08, min_lift:float = 1.01,\n",
+     "                  min_joint_count: int = 10) -> pd.DataFrame:\n",
+     "    \"\"\"Directional single-consequent rules with empirical support/confidence/lift.\"\"\"\n",
+-    "    if not 0 < min_confidence <= 1 or min_lift < 0 or min_joint_count < 1:\n",
+-    "        raise ValueError(\"Invalid rule criteria\")\n",
++    "    if not all(isinstance(v,(int,float,np.number)) and np.isfinite(v) for v in [min_confidence,min_lift]):\n",
++    "        raise ValueError('Finite numeric rule criteria required')\n",
++    "    if not 0<min_confidence<=1 or min_lift<0 or not isinstance(min_joint_count,(int,np.integer)) or isinstance(min_joint_count,(bool,np.bool_)) or min_joint_count<1:\n",
++    "        raise ValueError('Invalid rule criteria')\n",
++    "    if not {'itemset','count','support'}.issubset(itemsets.columns):\n",
++    "        raise ValueError('Itemset/count/support columns required')\n",
++    "    if not itemsets.empty:\n",
++    "        counts=itemsets['count'].to_numpy(dtype=float);supports=itemsets['support'].to_numpy(dtype=float)\n",
++    "        if not np.isfinite(counts).all() or not np.isfinite(supports).all() or np.any(counts<1) or np.any(counts!=np.floor(counts)) or np.any((supports<=0)|(supports>1)):\n",
++    "            raise ValueError('Invalid itemset counts or supports')\n",
++    "        denominators=counts/supports\n",
++    "        if not np.allclose(denominators,denominators[0],rtol=1e-9,atol=1e-9) or not np.isclose(denominators[0],round(denominators[0])):\n",
++    "            raise ValueError('Inconsistent basket support denominators')\n",
++    "        keys=[frozenset(x) for x in itemsets.itemset]\n",
++    "        if len(keys)!=len(set(keys)) or any(not x for x in keys):raise ValueError('Duplicate or empty itemsets')\n",
+     "    lookup = {frozenset(row.itemset): (int(row[\"count\"]), float(row.support))\n",
+     "              for _,row in itemsets.iterrows()}\n",
+     "    rows = []\n",
+@@ -255,6 +330,8 @@
+     "                continue\n",
+     "            antecedent_count, ante_sup = lookup[antecedent]\n",
+     "            consequent_sup = lookup[frozenset([consequent])][1]\n",
++    "            if joint_count>antecedent_count or joint_sup>ante_sup or joint_sup>consequent_sup:\n",
++    "                raise ValueError('Joint support exceeds subset support')\n",
+     "            confidence = joint_count / antecedent_count\n",
+     "            lift = confidence / consequent_sup\n",
+     "            if confidence < min_confidence or lift < min_lift:\n",
+@@ -292,6 +369,13 @@
+     "\n",
+     "def recommend(observed: Iterable[str], rules: pd.DataFrame | list[dict], popular: list[str],\n",
+     "              k:int=3, fallback:bool=True) -> list[str]:\n",
++    "    if not isinstance(k,(int,np.integer)) or isinstance(k,(bool,np.bool_)) or k<1:\n",
++    "        raise ValueError('k must be a positive integer')\n",
++    "    if isinstance(observed,(str,bytes)):\n",
++    "        raise ValueError('Observed basket must contain item labels, not a single string')\n",
++    "    observed=list(observed)\n",
++    "    if any(not isinstance(x,str) or not x.strip() for x in observed):\n",
++    "        raise ValueError('Nonblank string basket items required')\n",
+     "    seen=frozenset(observed)\n",
+     "    candidates={}\n",
+     "    records=rules.to_dict(\"records\") if isinstance(rules,pd.DataFrame) else rules\n",
+@@ -312,11 +396,14 @@
+     "                              k:int=3, fallback:bool=True) -> dict:\n",
+     "    if not examples:\n",
+     "        return {\"n_evaluable_baskets\":0,\"hit_at_k\":None,\"rule_coverage\":None,\"k\":k}\n",
++    "    records=rules.to_dict('records') if isinstance(rules,pd.DataFrame) else rules\n",
+     "    matches=0; covered=0\n",
+     "    for observed,hidden in examples:\n",
+-    "        rule_recs=recommend(observed,rules,popular,k=k,fallback=False)\n",
++    "        rule_recs=recommend(observed,records,popular,k=k,fallback=False)\n",
+     "        covered+=bool(rule_recs)\n",
+-    "        pred=recommend(observed,rules,popular,k=k,fallback=fallback)\n",
++    "        pred=list(rule_recs)\n",
++    "        if fallback and len(pred)<k:\n",
++    "            pred.extend([x for x in popular if x not in observed and x not in pred][:k-len(pred)])\n",
+     "        matches+=hidden in pred\n",
+     "    return {\"n_evaluable_baskets\":len(examples), \"hit_at_k\":matches/len(examples),\n",
+     "            \"rule_coverage\":covered/len(examples),\"k\":k}\n",
+@@ -338,7 +425,10 @@
+     "                     \"train_joint_count\":int(r.joint_count), \"train_confidence\":float(r.confidence),\n",
+     "                     \"train_lift\":float(r.lift), \"test_antecedent_count\":lhs_n,\n",
+     "                     \"test_joint_count\":joint_n,\"test_support\":joint_n/n if n else None,\n",
+-    "                     \"test_confidence\":conf,\"test_lift\":lift})\n",
++    "                     \"test_confidence\":conf,\"test_lift\":lift,\n",
++    "                     \"test_baskets\":n,\"test_consequent_count\":rhs_n,\n",
++    "                     \"test_consequent_support\":rhs_n/n if n else None,\n",
++    "                     \"no_test_antecedent\":lhs_n==0,\"test_low_joint_count\":joint_n<10})\n",
+     "    return pd.DataFrame(rows)\n",
+     "\n",
+     "\n",
+@@ -346,39 +436,45 @@
+     "    return [{\"antecedent_items\":sorted(r.antecedents),\"consequent_items\":sorted(r.consequents),\n",
+     "             \"confidence\":float(r.confidence),\"lift\":float(r.lift),\n",
+     "             \"support\":float(r.support),\"joint_count\":int(r.joint_count)}\n",
+-    "            for _,r in rules.iterrows()]"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "0ca943c2",
++    "            for _,r in rules.iterrows()]\n"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-06",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+     "clean,audit=clean_groceries(raw)\n",
+     "audit.update({'source':DATA_PROVENANCE,'data_file_sha256':source_sha256})\n",
+-    "print(json.dumps(audit,indent=2))\n",
++    "print(json.dumps({k:v for k,v in audit.items() if k not in ['excluded_rows','collapsed_source_row_positions','presence_collapse_lineage']},indent=2))\n",
+     "display(clean.head(5))\n",
+     "(ART/'metrics/data_quality_audit.json').write_text(json.dumps(audit,indent=2))\n",
+     "assert not clean.duplicated(['Member_number','Date','itemDescription']).any()\n",
+-    "assert clean['Date'].notna().all()"
++    "assert clean['Date'].notna().all()\n",
++    "pd.DataFrame(audit['excluded_rows'],columns=['source_row_position','reasons']).to_csv(ART/'metrics/preprocessing_exclusions.csv',index=False)\n",
++    "pd.DataFrame({'collapsed_source_row_position':audit['collapsed_source_row_positions']}).to_csv(ART/'metrics/presence_collapse_rows.csv',index=False)\n",
++    "\n",
++    "pd.DataFrame(audit['presence_collapse_lineage'],columns=['source_row_position','retained_source_row_position']).to_csv(ART/'metrics/presence_collapse_lineage.csv',index=False)\n"
+    ]
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "45daed01",
++   "id": "original-07",
+    "metadata": {},
+    "source": [
+     "## Stage 3 — Transformation\n",
+     "\n",
+-    "Turn cleaned purchase lines into **unique-item baskets by member and date**. A basket indicates presence/absence only, not quantity. Chronologically split **whole days** 60%/20%/20% into training, validation and a final untouched test period. Mine itemsets and select thresholds on training/validation; evaluate once on test. Avoid grouping by member alone: that would merge unrelated visits across months."
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "d2f20aa1",
++    "Turn cleaned purchase lines into **unique-item baskets by member and date**. A basket indicates presence/absence only, not quantity. Chronologically split **whole days** 60%/20%/20% into training, validation and a final untouched test period. Mine itemsets and select thresholds on training/validation; evaluate once on test. Avoid grouping by member alone: that would merge unrelated visits across months.\n",
++    "\n",
++    "Review: nominal 60/20/20 is allocated by distinct calendar dates, not exact basket counts. All singleton/eligibility statistics and recurring-member overlaps are reported. No customer identity enters recommendations. Invalid external basket dates/fractions are rejected; the original valid-data cutoffs and masking row order remain unchanged. Uploaded test outcomes are already exposed; no pristine independence is claimed."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-08",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -396,13 +492,32 @@
+     "print(json.dumps(counts,indent=2))\n",
+     "assert train.Date.max()<val.Date.min()<test.Date.min()\n",
+     "(ART/'metrics/dataset_summary.json').write_text(json.dumps(counts,indent=2))\n",
+-    "display(train[['Member_number','Date','basket_size','items']].head(8))"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "abc2c812",
++    "display(train[['Member_number','Date','basket_size','items']].head(8))\n",
++    "periods={'train':train,'validation':val,'test':test}\n",
++    "period_rows=[]\n",
++    "for name,part in periods.items():\n",
++    "    period_rows.append({'period':name,'baskets':len(part),'unique_dates':int(part.Date.nunique()),\n",
++    "      'first_date':str(part.Date.min().date()),'last_date':str(part.Date.max().date()),\n",
++    "      'unique_members':int(part.Member_number.nunique()),'one_item_baskets':int(part.basket_size.eq(1).sum()),\n",
++    "      'evaluable_multi_item_baskets':int(part.basket_size.ge(2).sum()),\n",
++    "      'one_item_share':float(part.basket_size.eq(1).mean()),'mean_size':float(part.basket_size.mean()),\n",
++    "      'median_size':float(part.basket_size.median()),'max_size':int(part.basket_size.max())})\n",
++    "pd.DataFrame(period_rows).to_csv(ART/'metrics/period_basket_statistics.csv',index=False)\n",
++    "assert baskets.basket_size.sum()==len(clean)\n",
++    "assert len(baskets)==len(train)+len(val)+len(test)\n",
++    "member_sets={name:set(part.Member_number.astype(str)) for name,part in periods.items()}\n",
++    "transformation_audit={'unit':'distinct products per member+calendar date; not a verified receipt',\n",
++    " 'row_order':'deterministic member lexical order then date within each period; not within-basket purchase sequence',\n",
++    " 'member_overlap':{a+'__'+b:len(member_sets[a]&member_sets[b]) for a,b in [('train','validation'),('train','test'),('validation','test')]},\n",
++    " 'membership_digests':{name:hashlib.sha256(pd.util.hash_pandas_object(part[['Member_number','Date']],index=False).to_numpy().tobytes()).hexdigest() for name,part in periods.items()},\n",
++    " 'no_customer_identity_features':True,'no_date_overlap':True,'clean_presence_lines_accounted_for':int(baskets.basket_size.sum())}\n",
++    "(ART/'metrics/transformation_audit.json').write_text(json.dumps(transformation_audit,indent=2),encoding='utf-8')\n"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-09",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -425,7 +540,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "d30b8b54",
++   "id": "original-10",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -446,7 +561,7 @@
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "4559c3e5",
++   "id": "original-11",
+    "metadata": {},
+    "source": [
+     "## Stage 4 — Data Mining\n",
+@@ -459,7 +574,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "17405f15",
++   "id": "original-12",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -473,10 +588,16 @@
+     "MIN_CONF_GRID=[.05,.10,.15]\n",
+     "MIN_LIFT=1.01\n",
+     "MIN_JOINT_COUNT=10\n",
++    "import time,tracemalloc\n",
+     "ITEMSET_CACHE={}\n",
++    "mining_runtime=[]\n",
+     "search_rows=[]\n",
++    "validation_started=time.perf_counter()\n",
+     "for min_sup in MIN_SUPPORT_GRID:\n",
+-    "    fi=apriori_itemsets(train['items'],min_support=min_sup,max_len=3)\n",
++    "    tracemalloc.start();started=time.perf_counter()\n",
++    "    fi=apriori_itemsets(train['items'],min_support=min_sup,max_len=3,min_count=1)\n",
++    "    elapsed=time.perf_counter()-started;current,peak=tracemalloc.get_traced_memory();tracemalloc.stop()\n",
++    "    mining_runtime.append({'min_support':min_sup,'seconds':elapsed,'peak_python_allocated_bytes':peak,'n_itemsets':len(fi)})\n",
+     "    ITEMSET_CACHE[min_sup]=fi\n",
+     "    for min_conf in MIN_CONF_GRID:\n",
+     "        rules=extract_rules(fi,min_confidence=min_conf,min_lift=MIN_LIFT,min_joint_count=MIN_JOINT_COUNT)\n",
+@@ -485,7 +606,7 @@
+     "        search_rows.append({'min_support':min_sup,'min_confidence':min_conf,'n_itemsets':len(fi),\n",
+     "           'n_rules':len(rules),'val_rule_only_hit_at_3':rule_only['hit_at_k'],\n",
+     "           'val_hybrid_hit_at_3':hybrid['hit_at_k'],'val_rule_coverage':rule_only['rule_coverage']})\n",
+-    "search=pd.DataFrame(search_rows).sort_values(['val_hybrid_hit_at_3','val_rule_only_hit_at_3','val_rule_coverage','min_support'],ascending=[False,False,False,False]).reset_index(drop=True)\n",
++    "search=pd.DataFrame(search_rows).sort_values(['val_hybrid_hit_at_3','val_rule_only_hit_at_3','val_rule_coverage','min_support','min_confidence'],ascending=[False,False,False,False,True],kind='stable').reset_index(drop=True)\n",
+     "search.to_csv(ART/'metrics/validation_threshold_search.csv',index=False)\n",
+     "display(search)\n",
+     "selection=search.iloc[0]\n",
+@@ -494,13 +615,26 @@
+     "rules=extract_rules(frequent,min_confidence=MIN_CONF,min_lift=MIN_LIFT,min_joint_count=MIN_JOINT_COUNT)\n",
+     "print('Frozen parameters: min_support',MIN_SUP,'min_confidence',MIN_CONF,'min_lift',MIN_LIFT,\n",
+     "      'min_joint_count',MIN_JOINT_COUNT,'rules',len(rules))\n",
+-    "assert len(frequent)>0"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "02801483",
++    "assert len(frequent)>0\n",
++    "pd.DataFrame(mining_runtime).to_csv(ART/'metrics/mining_runtime.csv',index=False)\n",
++    "\n",
++    "validation_popularity=basket_completion_metrics(val_examples,[],POPULAR,k=3,fallback=True)\n",
++    "selection_freeze={'thresholds':{'min_support':MIN_SUP,'min_confidence':MIN_CONF,'min_lift':MIN_LIFT,'min_joint_count':MIN_JOINT_COUNT,'max_itemset_length':3},\n",
++    " 'rules_sha256':hashlib.sha256(json.dumps(serialize_rules(rules),sort_keys=True,allow_nan=False).encode()).hexdigest(),\n",
++    " 'popularity_sha256':hashlib.sha256(json.dumps(POPULAR).encode()).hexdigest(),\n",
++    " 'source_sha256':source_sha256,'protocol':STUDY_PROTOCOL,'runtime_versions':RUNTIME,\n",
++    " 'n_itemsets':len(frequent),'n_rules':len(rules),'validation_popularity_hit_at_3':validation_popularity['hit_at_k'],\n",
++    " 'validation_hybrid_hit_at_3':float(selection.val_hybrid_hit_at_3),\n",
++    " 'validation_gain':float(selection.val_hybrid_hit_at_3)-validation_popularity['hit_at_k'],\n",
++    " 'selection_utc':datetime.now(timezone.utc).isoformat(),'full_validation_seconds':time.perf_counter()-validation_started}\n",
++    "(ART/'metrics/selection_frozen.json').write_text(json.dumps(selection_freeze,indent=2,allow_nan=False),encoding='utf-8')\n",
++    "(ART/'metrics/requirements-validated-local.txt').write_text('\\n'.join(f'{key}=={value}' for key,value in RUNTIME.items() if key!='python')+'\\n',encoding='utf-8')\n"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-13",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -510,9 +644,12 @@
+     "    title='Validation hit@3 by Apriori support threshold')\n",
+     "ax.set_xlabel('Minimum training support');ax.set_ylabel('Validation hybrid hit@3')\n",
+     "plt.tight_layout();plt.savefig(ART/'figures/validation_thresholds.png',dpi=150);plt.show()\n",
+-    "frequent_export=frequent.drop(columns='itemset')\n",
++    "frequent_export=frequent.drop(columns='itemset').copy()\n",
++    "frequent_export['items_json']=[json.dumps(sorted(x)) for x in frequent.itemset]\n",
+     "frequent_export.to_csv(ART/'metrics/frequent_itemsets.csv',index=False)\n",
+-    "rule_export=rules.drop(columns=['antecedents','consequents'])\n",
++    "rule_export=rules.drop(columns=['antecedents','consequents']).copy()\n",
++    "rule_export['antecedent_items_json']=[json.dumps(sorted(x)) for x in rules.antecedents]\n",
++    "rule_export['consequent_items_json']=[json.dumps(sorted(x)) for x in rules.consequents]\n",
+     "rule_export.to_csv(ART/'metrics/association_rules.csv',index=False)\n",
+     "print('Top discovered training rules (directional)')\n",
+     "display(rule_export.head(15))"
+@@ -521,7 +658,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "5997cbf2",
++   "id": "original-14",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -543,20 +680,22 @@
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "fb0e9390",
++   "id": "original-15",
+    "metadata": {},
+    "source": [
+     "## Stage 5 — Interpretation, Evaluation and Knowledge Presentation\n",
+     "\n",
+     "Freeze the selected itemsets, rules and popularity prior **before** evaluating the final chronologically held-out period. Compare three policies: popularity baseline, rules without fallback, and rules with popularity fallback. Report coverage and the number of eligible multi-item test baskets. Investigate temporal change in support/confidence/lift for the top rules.\n",
+     "\n",
+-    "**Interpretation warning:** The hidden item comes from the *same basket* (in no known chronological order). Results measure offline pattern completion, not fraud/churn prediction, future behavior, causality, or revenue impact. A deployment must use real point-of-sale sessions and a controlled A/B test."
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "6a235f2f",
++    "**Interpretation warning:** The hidden item comes from the *same basket* (in no known chronological order). Results measure offline pattern completion, not fraud/churn prediction, future behavior, causality, or revenue impact. A deployment must use real point-of-sale sessions and a controlled A/B test.\n",
++    "\n",
++    "Review disclosure: original uploaded test outcomes are already exposed. Further execution verifies the original fixed protocol; it does not establish a fresh holdout. Popularity/hybrid equality is reported as no demonstrated improvement. Source dates and masking seeds remain unchanged, and no test-driven threshold/ranking revisions follow."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-16",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -577,13 +716,30 @@
+     "ax.barh(comparison.policy,comparison.hit_at_k)\n",
+     "ax.set_xlim(0,1);ax.set_xlabel('Held-out basket-completion hit@3')\n",
+     "ax.set_title('Frozen rule policy versus popularity baseline (test period)')\n",
+-    "fig.tight_layout();fig.savefig(ART/'figures/holdout_policy_comparison.png',dpi=150);plt.show()"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "bb81b4e5",
++    "fig.tight_layout();fig.savefig(ART/'figures/holdout_policy_comparison.png',dpi=150);plt.show()\n",
++    "# Save every mask/recommendation without exporting raw member identifiers.\n",
++    "case_rows=[]\n",
++    "eligible=test.loc[test.basket_size.ge(2)].reset_index(drop=True)\n",
++    "assert len(eligible)==len(test_examples)\n",
++    "for (_,basket),(observed,hidden) in zip(eligible.iterrows(),test_examples):\n",
++    "    assert hidden not in observed and (set(observed)|{hidden})==set(basket['items'])\n",
++    "    baseline_recs=recommend(observed,[],POPULAR,3,True)\n",
++    "    rule_recs=recommend(observed,rules,POPULAR,3,False)\n",
++    "    hybrid_recs=recommend(observed,rules,POPULAR,3,True)\n",
++    "    case_rows.append({'member_key':hashlib.sha256(('KDD_member:'+str(basket.Member_number)).encode()).hexdigest(),\n",
++    "      'basket_key':hashlib.sha256((str(basket.Member_number)+'|'+str(basket.Date)).encode()).hexdigest(),\n",
++    "      'date':str(basket.Date.date()),'observed_items_json':json.dumps(sorted(observed)),\n",
++    "      'hidden_item':hidden,'popularity_recommendations_json':json.dumps(baseline_recs),\n",
++    "      'rule_recommendations_json':json.dumps(rule_recs),'hybrid_recommendations_json':json.dumps(hybrid_recs),\n",
++    "      'popularity_hit':hidden in baseline_recs,'rule_hit':hidden in rule_recs,'hybrid_hit':hidden in hybrid_recs,'rule_applied':bool(rule_recs)})\n",
++    "case_evidence=pd.DataFrame(case_rows)\n",
++    "case_evidence.to_csv(ART/'metrics/test_completion_cases.csv',index=False)\n"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-17",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -595,16 +751,18 @@
+     "    v=stability.head(12).copy();v['label']=v.antecedent+' → '+v.consequent\n",
+     "    fig,ax=plt.subplots(figsize=(10,5));ix=np.arange(len(v))\n",
+     "    ax.barh(ix-.2,v.train_confidence,height=.38,label='Train')\n",
+-    "    ax.barh(ix+.2,v.test_confidence.fillna(0),height=.38,label='Test')\n",
++    "    ax.barh(ix+.2,v.test_confidence,height=.38,label='Test')\n",
+     "    ax.set_yticks(ix);ax.set_yticklabels(v.label);ax.set_xlabel('Rule confidence')\n",
+     "    ax.set_title('Selected rule confidence: train versus later test period')\n",
+-    "    ax.legend();fig.tight_layout();fig.savefig(ART/'figures/temporal_rule_stability.png',dpi=150);plt.show()"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "9a026140",
++    "    ax.legend();fig.tight_layout();fig.savefig(ART/'figures/temporal_rule_stability.png',dpi=150);plt.show()\n",
++    "for i,value in enumerate(v.test_confidence if len(stability) else []):\n",
++    "    if pd.isna(value):print('Confidence not estimable for missing antecedent:',v.iloc[i]['label'])\n"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-18",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -628,7 +786,11 @@
+     "     'No within-basket timestamps or purchase sequence',\n",
+     "     'Test-period offline basket-completion is not an online retail A/B test',\n",
+     "     'Observed co-occurrence does not establish causal uplift',\n",
+-    "     'Future distribution changes may reduce stability']}\n",
++    "     'Future distribution changes may reduce stability'],\n",
++    "  'study_protocol':STUDY_PROTOCOL,'runtime_versions':RUNTIME,'selection_freeze':selection_freeze,\n",
++    "  'test_status':'Uploaded test outcomes exposed; fixed-protocol reproducibility replay, not independent confirmation',\n",
++    "  'offline_hybrid_gain_vs_popularity':hybrid['hit_at_k']-baseline['hit_at_k'],\n",
++    "  'business_status':'No demonstrated offline improvement if hybrid does not beat popularity; no causal or revenue effect measured'}\n",
+     "(ART/'metrics/summary.json').write_text(json.dumps(summary,indent=2,allow_nan=False))\n",
+     "print(json.dumps(summary['heldout_policy_metrics'],indent=2))"
+    ]
+@@ -636,7 +798,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "fcdfb6a6",
++   "id": "original-19",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -651,13 +813,17 @@
+     "    observed=[sorted(example)[0]]\n",
+     "    print('Sample observed basket:',observed)\n",
+     "    print('Suggested complements:',recommend(observed,bundle['rules'],bundle['popular_items'],k=3))\n",
+-    "print('Serialized',len(bundle['rules']),'rules')"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "3b98638b",
++    "print('Serialized',len(bundle['rules']),'rules')\n",
++    "bundle['source_sha256']=source_sha256\n",
++    "bundle['runtime_versions']=RUNTIME\n",
++    "bundle['selection_freeze']=selection_freeze\n",
++    "(ART/'models/kdd_rule_bundle.json').write_text(json.dumps(bundle,indent=2,allow_nan=False),encoding='utf-8')\n"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-20",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -681,7 +847,7 @@
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "e8d19739",
++   "id": "original-21",
+    "metadata": {},
+    "source": [
+     "### Recommendations and limitations\n",
+@@ -697,7 +863,7 @@
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "f19f92cb",
++   "id": "original-22",
+    "metadata": {},
+    "source": [
+     "## Final manual verification\n",
+@@ -715,13 +881,13 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "54c0d0a5",
++   "id": "original-23",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+     "# Generate a ZIP of real artifacts in the current notebook runtime.\n",
+     "# For Colab, download this after confirming metrics and figures above.\n",
+-    "archive=shutil.make_archive('KDD_generated_artifacts','zip',root_dir=ART)\n",
++    "archive=shutil.make_archive(str(ART.resolve().parent/'KDD_generated_artifacts'),'zip',root_dir=ART)\n",
+     "print('Generated:',archive)\n",
+     "print('In Colab Files sidebar, right-click the ZIP and choose Download.')\n",
+     "# Optional separate download code cell:\n",
+--- V1_original/reports/KDD_Report.md
++++ Phase_05_V2/reports/KDD_Report.md
+@@ -165,3 +165,48 @@
+ 2. Agrawal, R. and Srikant, R. (1994), *Fast Algorithms for Mining Association Rules*, VLDB.
+ 3. Fayyad, U., Piatetsky-Shapiro, G. and Smyth, P. (1996), *From Data Mining to Knowledge Discovery in Databases*, AI Magazine.
+ 4. scikit-learn / Python / pandas documentation and the included readable implementation `src/kdd_utils.py` for project-specific details.
++
++
++### Review revision Phase_01_Selection V2
++
++S1 corrected in original-03: actual direct Kaggle API acquisition recorded, exact original schema/38765 rows and original SHA checked. Phase_01_V2 executed 2/2 real-data cells successfully; acquired hash exactly matches uploaded evidence. S2 decision freeze and exposure remain for the second review. No merchandising effectiveness or causal gain is inferred.
++
++
++### Review revision Phase_01_Selection V3
++
++S2/S3 resolved: original study grids, proxy unit, scoring/masking/tie rules, popularity comparison and already-exposed-test status saved before mining in study_protocol.json; observed local versions persisted. Phase_01_V3 passed 2/2 real-data cells. No source counts or published metrics were fabricated. Final score 8.5/10; true receipt identity, quantities, retail representativeness and independent external review remain unavailable.
++
++
++### Review revision Phase_02_Preprocessing V2
++
++P1/P2/P3 addressed: explicit missing/blank/invalid-date reason counts and raw row positions, presence-collapse positions, normalization variant audit, nonempty/unique-column checks and full shared/notebook AST parity. Real data remain 38765 lines ->38006 unique presence lines, 759 repeated lines collapsed, zero invalid exclusions and no normalization variant collisions. Phase_02_V2 passed 4/4 cells; 17 tests pass. Report distinction between quantity loss and invalid data is retained.
++
++
++### Review revision Phase_02_Preprocessing V3
++
++P4 corrected with source-to-retained row pairs for all collapsed presence lines and an exact raw/excluded/collapsed/retained reconciliation assertion. Phase_02_V3 executed 4/4 real-data cells; 17 tests pass, including normalized duplicate lineage. Final score 8.5/10. No source row was labelled an erroneous quantity or rare product removed; same-day visits and real quantities remain unknowable.
++
++
++### Review revision Phase_03_Transformation V2
++
++T1/T2 evidence added without changing correct grouping/cuts: full per-period basket/date/member/size/singleton/eligibility statistics, membership digests, recurring-member overlap and presence-count reconciliation. Phase_03_V2 completed 7/7 real-data cells; 18 tests pass including source-row shuffling and member/day separation. Full basket counts reproduce the uploaded 14963 and 9399/2771/2793 splits. No cold-member split or new outcome-dependent vocabulary was introduced.
++
++
++### Review revision Phase_03_Transformation V3
++
++T3 corrected only at the public-helper boundary: reject empty/unparsed/NaT date frames and invalid fractions, and assert complete partition coverage. No valid basket grouping, date cut or masking order changed. Phase_03_V3 passed 7/7 real-data cells; 23 tests pass. Final score 8.5/10. Recurring member counts are 1783 train/validation, 1811 train/test and 996 validation/test; not identity-based scoring or proof of leakage, but IID uncertainty is limited.
++
++
++### Review revision Phase_04_Data_Mining V2
++
++D1/D2 corrected: explicit Apriori min_count default1, no mixed-type label aliasing, finite/integer/coherent support validation, exhaustive small-fixture counts/max-length/boundary tests, reverse directional confidence/lift/leverage/joint-filter tests and deterministic output. D3 runtime/Python-memory measurements and unambiguous JSON itemset/rule CSV columns added. Phase_04_V2 passed 10/10 actual training/validation cells (43.83s); 38 tests pass. The original grid still selects support0.003/confidence0.10 with 165 itemsets and 3 rules; no extra search or scoring formula was introduced.
++
++
++### Review revision Phase_04_Data_Mining V3
++
++D4 caching implemented with V1-reference equivalence tests; every actual V2/V3 validation-grid metric matches. Whole prefix reduced from 43.83s to 6.241s on this host (descriptive timing, not a general benchmark). D5 selected-rule/popularity/source hashes, original-grid deterministic ties, validation popularity comparison and runtime/version record saved before assessment. Phase_04_V3 passed 10/10 real cells; 39 tests pass. Final score 8.5/10; exploratory multiple comparisons and weak lift remain limitations, not statistical/causal discoveries.
++
++
++### Review revision Phase_05_Interpretation_Evaluation V2
++
++E1-E3 addressed: explicit test exposure, every hidden-item/observed/recommendation/hit saved without raw member IDs, stable low-count/base-rate flags, NaN retained in plots, JSON/input contracts and cwd-independent CLI/app. Phase_05_V2 passed all 16 cells. Independent audit verified all165 itemsets, every directional metric, all2757 masks/recommendations/hits, frozen Stage4 hashes, original-upload metrics, actual CLI and unseen items; six PNGs verified. 46 tests passed, including actual JSON loading and clicking a real suggestion in Streamlit AppTest. Results exactly reproduce V1: 510 popularity/hybrid hits, 9 rules-only hits and252 covered baskets.
+--- V1_original/scripts/execute_review.py
++++ Phase_05_V2/scripts/execute_review.py
+@@ -0,0 +1,49 @@
++"""Execute a phase prefix or complete notebook in a fresh local kernel."""
++import argparse
++import json
++import os
++import sys
++import time
++from pathlib import Path
++from datetime import datetime, timezone
++
++ROOT = Path(__file__).resolve().parents[1]
++runtime = ROOT.parent / '.review_runtime'
++if runtime.exists():
++    sys.path.insert(0, str(runtime))
++    os.environ['PYTHONPATH'] = str(runtime) + os.pathsep + str(ROOT)
++    os.environ['JUPYTER_PATH'] = str(runtime / 'share/jupyter')
++import nbformat
++from nbclient import NotebookClient
++
++parser = argparse.ArgumentParser()
++parser.add_argument('--stage', required=True)
++parser.add_argument('--through', type=int, default=23)
++args = parser.parse_args()
++output = ROOT / 'validation/review_runs' / args.stage
++output.mkdir(parents=True, exist_ok=True)
++os.environ['KDD_ARTIFACT_DIR'] = str(output / 'artifacts')
++os.environ['KDD_DATA_PATH'] = str(ROOT / 'data/raw/Groceries_dataset.csv')
++os.environ.pop('KDD_SMOKE_TEST', None)
++os.environ['MPLBACKEND'] = 'module://matplotlib_inline.backend_inline'
++book = nbformat.read(ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb', as_version=4)
++book.cells = book.cells[:args.through+1]
++status = {'stage': args.stage, 'started_utc': datetime.now(timezone.utc).isoformat(),
++          'through_original_cell': args.through, 'real_dataset': True,
++          'environment': 'Local Windows fresh Jupyter kernel; not Google Colab'}
++started = time.monotonic()
++try:
++    nbformat.validate(book)
++    NotebookClient(book, timeout=1800, kernel_name='python3', resources={'metadata': {'path': str(ROOT)}}).execute()
++    status['success'] = True
++except Exception as error:
++    status['success'] = False
++    status['error'] = str(error)
++    raise
++finally:
++    status['seconds'] = round(time.monotonic()-started, 3)
++    status['executed_code_cells'] = sum(c.cell_type == 'code' and c.execution_count is not None for c in book.cells)
++    status['total_code_cells'] = sum(c.cell_type == 'code' for c in book.cells)
++    nbformat.write(book, output / 'executed.ipynb')
++    (output / 'execution_status.json').write_text(json.dumps(status, indent=2), encoding='utf-8')
++    print(json.dumps({k: v for k, v in status.items() if k != 'error'}, indent=2))
+--- V1_original/scripts/recommend.py
++++ Phase_05_V2/scripts/recommend.py
+@@ -1,26 +1,19 @@
+-"""Example: python -m scripts.recommend --basket 'whole milk,yogurt' --top 3"""
++"""Local JSON basket-completion replay; not a hosted retail service."""
+ from pathlib import Path
+-import argparse, json
+-from src.kdd_utils import recommend
+-
++import sys,argparse,json
++ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
++from src.rule_bundle import load_bundle,suggest
+ 
+ def main():
+-    p=argparse.ArgumentParser(description='Recommend basket complements from offline KDD rules')
+-    p.add_argument('--model',default='artifacts/models/kdd_rule_bundle.json')
+-    p.add_argument('--basket',required=True,help='Comma-separated basket items')
+-    p.add_argument('--top',type=int,default=3)
+-    p.add_argument('--rules-only',action='store_true',help='Disable popularity fallback')
+-    args=p.parse_args()
+-    model_path=Path(args.model)
+-    if not model_path.is_file():
+-        p.error(f'Missing model {model_path}. First execute the real-data Colab notebook and copy its artifacts.')
+-    model=json.loads(model_path.read_text())
+-    valid=set(model['items'])
+-    basket=[x.strip().lower() for x in args.basket.split(',') if x.strip()]
+-    if not basket:p.error('Basket must contain at least one item')
+-    unknown=[x for x in basket if x not in valid]
+-    if unknown:print('Warning: unrecognized items:',unknown)
+-    results=recommend(basket,model['rules'],model['popular_items'],k=args.top, fallback=not args.rules_only)
+-    print(json.dumps({'input_items':basket,'suggested_items':results,'basis':'association rule plus popularity fallback' if not args.rules_only else 'association rules only'},indent=2))
+-
++ parser=argparse.ArgumentParser()
++ parser.add_argument('--model');parser.add_argument('--basket',required=True);parser.add_argument('--top',type=int,default=3)
++ parser.add_argument('--rules-only',action='store_true');args=parser.parse_args()
++ try:
++  model=load_bundle(args.model)
++  basket=sorted(set(x.strip().lower() for x in args.basket.split(',') if x.strip()))
++  if not basket:raise ValueError('At least one item required')
++  result=suggest(basket,model,args.top,not args.rules_only)
++ except (ValueError,OSError,KeyError,TypeError) as error:parser.exit(2,f'Unable to suggest items: {error}\n')
++ print(json.dumps({'input_items':basket,'unknown_items':[x for x in basket if x not in model['items']],
++ 'suggested_items':result,'basis':'offline rules only' if args.rules_only else 'offline rules plus training popularity; no demonstrated online effect'},indent=2))
+ if __name__=='__main__':main()
+--- V1_original/scripts/validate_results.py
++++ Phase_05_V2/scripts/validate_results.py
+@@ -0,0 +1,65 @@
++"""Verify saved real KDD results and prototype independently, without mining anew."""
++import argparse,json,hashlib,subprocess,sys
++from pathlib import Path
++import numpy as np,pandas as pd
++from PIL import Image
++ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
++from src.kdd_utils import clean_groceries,build_baskets,chronological_split,hide_one_per_basket
++from src.rule_bundle import load_bundle,suggest
++parser=argparse.ArgumentParser();parser.add_argument('--stage',required=True);args=parser.parse_args()
++run=ROOT/'validation/review_runs'/args.stage;art=run/'artifacts';summary=json.loads((art/'metrics/summary.json').read_text())
++raw=pd.read_csv(ROOT/'data/raw/Groceries_dataset.csv',dtype={'Member_number':'string'})
++assert len(raw)==38765 and hashlib.sha256((ROOT/'data/raw/Groceries_dataset.csv').read_bytes()).hexdigest()==summary['source_sha256']
++clean,audit=clean_groceries(raw);baskets=build_baskets(clean);train,val,test=chronological_split(baskets)
++assert [len(train),len(val),len(test)]==[9399,2771,2793]
++assert train.Date.max()<val.Date.min() and val.Date.max()<test.Date.min()
++transactions=[set(x) for x in train['items']]
++frequent=pd.read_csv(art/'metrics/frequent_itemsets.csv');rule_table=pd.read_csv(art/'metrics/association_rules.csv')
++for row in frequent.itertuples():
++ items=set(json.loads(row.items_json));count=sum(items<=basket for basket in transactions)
++ assert count==row.count and np.isclose(count/len(train),row.support,atol=1e-12)
++for row in rule_table.itertuples():
++ lhs=set(json.loads(row.antecedent_items_json));rhs=set(json.loads(row.consequent_items_json))
++ joint=sum(lhs|rhs<=x for x in transactions);left=sum(lhs<=x for x in transactions);right=sum(rhs<=x for x in transactions);n=len(train)
++ assert joint==row.joint_count and left==row.antecedent_count
++ for actual,expected in [(joint/n,row.support),(joint/left,row.confidence),(joint*n/(left*right),row.lift),(joint/n-left*right/n**2,row.leverage)]:assert np.isclose(actual,expected,atol=1e-12,rtol=0)
++cases=pd.read_csv(art/'metrics/test_completion_cases.csv');examples=hide_one_per_basket(test,43)
++assert len(cases)==len(examples)==2757
++bundle=load_bundle(art/'models/kdd_rule_bundle.json')
++for row,(observed,hidden) in zip(cases.itertuples(),examples):
++ assert hidden==row.hidden_item and observed==frozenset(json.loads(row.observed_items_json)) and hidden not in observed
++ baseline=[x for x in bundle['popular_items'] if x not in observed][:3]
++ rules=suggest(observed,bundle,3,False);hybrid=suggest(observed,bundle,3,True)
++ for recs,saved,flag in [(baseline,row.popularity_recommendations_json,row.popularity_hit),(rules,row.rule_recommendations_json,row.rule_hit),(hybrid,row.hybrid_recommendations_json,row.hybrid_hit)]:
++  assert recs==json.loads(saved) and (hidden in recs)==flag
++ assert bool(rules)==row.rule_applied
++policies=[('Popularity top-3 baseline','popularity_hit',False),('Apriori rules only','rule_hit',True),('Apriori rules + popularity fallback','hybrid_hit',True)]
++for name,column,uses_rules in policies:
++ expected=summary['heldout_policy_metrics'][name]
++ assert expected['n_evaluable_baskets']==len(cases)
++ assert np.isclose(cases[column].mean(),expected['hit_at_3'],rtol=0,atol=1e-12)
++ assert np.isclose(cases.rule_applied.mean() if uses_rules else 0.,expected['rule_coverage'],rtol=0,atol=1e-12)
++freeze=json.loads((ROOT/'validation/review_runs/Phase_04_V3/artifacts/metrics/selection_frozen.json').read_text())
++assert summary['frozen_thresholds']==freeze['thresholds']
++assert bundle['selection_freeze']['rules_sha256']==freeze['rules_sha256']
++assert hashlib.sha256(json.dumps(bundle['rules'],sort_keys=True,allow_nan=False).encode()).hexdigest()==freeze['rules_sha256']
++result=subprocess.run([sys.executable,str(ROOT/'scripts/recommend.py'),'--model',str(art/'models/kdd_rule_bundle.json'),'--basket','fruit/vegetable juice','--rules-only'],capture_output=True,text=True,cwd=ROOT.parent)
++assert result.returncode==0,result.stderr
++assert json.loads(result.stdout)['suggested_items']==['rolls/buns']
++assert suggest(['NEVER_SEEN'],bundle,3,False)==[]
++assert len(suggest(['NEVER_SEEN'],bundle,3,True))==3
++figures=[]
++for path in (art/'figures').glob('*.png'):
++ with Image.open(path) as im:im.verify()
++ figures.append(path.name)
++original=json.loads((ROOT/'reports/generated_artifacts/metrics/summary.json').read_text())
++assert summary['dataset_counts']==original['dataset_counts'] and summary['frozen_thresholds']==original['frozen_thresholds']
++assert summary['heldout_policy_metrics']==original['heldout_policy_metrics']
++report={'success':True,'source_hash_matches_original':True,'all_itemsets_verified_by_direct_counts':len(frequent),
++ 'all_directional_rule_metrics_verified':len(rule_table),'all_masks_recommendations_and_hits_verified':len(cases),
++ 'popularity_hits':int(cases.popularity_hit.sum()),'rule_only_hits':int(cases.rule_hit.sum()),'hybrid_hits':int(cases.hybrid_hit.sum()),
++ 'covered_baskets':int(cases.rule_applied.sum()),'exact_same_hit_vector':bool((cases.popularity_hit==cases.hybrid_hit).all()),
++ 'same_frozen_selection_as_stage4':True,'matches_original_uploaded_policy_metrics':True,
++ 'cli_different_cwd_passed':True,'unknown_item_handling_passed':True,'verified_pngs':figures,
++ 'test_status':'Uploaded test exposed before revisions; fixed protocol replay, not independent confirmation'}
++(run/'artifact_validation.json').write_text(json.dumps(report,indent=2),encoding='utf-8');print(json.dumps(report,indent=2))
+--- V1_original/src/kdd_utils.py
++++ Phase_05_V2/src/kdd_utils.py
+@@ -16,30 +16,46 @@
+ 
+ 
+ def clean_groceries(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+-    """Clean member/date/item records without interpreting repeated lines as bad data."""
+-    missing = REQUIRED - set(raw.columns)
+-    if missing:
+-        raise ValueError(f"Required columns absent: {sorted(missing)}")
+-    df = raw[list(sorted(REQUIRED))].copy()
+-    n_rows = len(df)
+-    null_by_col = {c: int(df[c].isna().sum()) for c in sorted(REQUIRED)}
+-    df["Member_number"] = df["Member_number"].astype("string").str.strip()
+-    df["itemDescription"] = df["itemDescription"].astype("string").str.strip().str.lower()
+-    df["Date"] = pd.to_datetime(df["Date"], format="%d-%m-%Y", errors="coerce")
+-    invalid = df["Member_number"].isna() | df["Member_number"].eq("") | df["itemDescription"].isna() | df["itemDescription"].eq("") | df["Date"].isna()
+-    bad = int(invalid.sum())
+-    df = df.loc[~invalid].copy()
+-    repeat_rows = int(df.duplicated(["Member_number", "Date", "itemDescription"]).sum())
+-    df = df.drop_duplicates(["Member_number", "Date", "itemDescription"])
+-    assert df.notna().all().all()
+-    audit = {"raw_purchase_lines": n_rows, "null_by_column": null_by_col,
+-             "invalid_rows_excluded": bad, "duplicate_member_date_item_lines": repeat_rows,
+-             "unique_members": int(df["Member_number"].nunique()),
+-             "unique_items": int(df["itemDescription"].nunique()),
+-             "clean_unique_member_date_item_lines": len(df),
+-             "date_min": df["Date"].min().date().isoformat() if len(df) else None,
+-             "date_max": df["Date"].max().date().isoformat() if len(df) else None}
+-    return df, audit
++    """Conservative label cleaning; audit exclusions and binary-presence collapse."""
++    if not isinstance(raw,pd.DataFrame) or raw.empty:
++        raise ValueError('Nonempty purchase-line table required')
++    if not raw.columns.is_unique:
++        raise ValueError('Duplicate column names are ambiguous')
++    missing=REQUIRED-set(raw.columns)
++    if missing:raise ValueError(f'Required columns absent: {sorted(missing)}')
++    df=raw[sorted(REQUIRED)].copy().reset_index(drop=True)
++    null_by_col={name:int(df[name].isna().sum()) for name in sorted(REQUIRED)}
++    original_products=df.itemDescription.astype('string')
++    df['Member_number']=df.Member_number.astype('string').str.strip()
++    df['itemDescription']=original_products.str.strip().str.lower()
++    df['Date']=pd.to_datetime(df.Date,format='%d-%m-%Y',errors='coerce')
++    reasons={'missing_member':df.Member_number.isna(),
++      'blank_member':df.Member_number.eq('').fillna(False),
++      'missing_item':df.itemDescription.isna(),'blank_item':df.itemDescription.eq('').fillna(False),
++      'invalid_or_missing_date':df.Date.isna()}
++    invalid=pd.DataFrame(reasons).any(axis=1)
++    excluded=[{'source_row_position':int(i),'reasons':[key for key,flag in reasons.items() if bool(flag.iloc[i])]} for i in range(len(df)) if invalid.iloc[i]]
++    df=df.loc[~invalid].copy()
++    repeats=df.duplicated(['Member_number','Date','itemDescription'])
++    collapsed_positions=df.index[repeats].astype(int).tolist()
++    first_positions=pd.Series(df.index,index=df.index).groupby([df.Member_number,df.Date,df.itemDescription],sort=False).transform('min')
++    collapse_lineage=[{'source_row_position':int(i),'retained_source_row_position':int(first_positions.loc[i])} for i in collapsed_positions]
++    # Keep exact raw variants; no fuzzy matching, punctuation stripping or stemming.
++    variants={str(name):sorted(set(original_products.loc[group.index].dropna().tolist()))
++              for name,group in df.groupby('itemDescription',sort=True)}
++    collisions={name:names for name,names in variants.items() if len(names)>1}
++    df=df.drop_duplicates(['Member_number','Date','itemDescription'])
++    audit={'raw_purchase_lines':len(raw),'null_by_column':null_by_col,
++      'invalid_rows_excluded':int(invalid.sum()),'invalid_reason_counts':{key:int(flag.sum()) for key,flag in reasons.items()},
++      'reason_counts_overlap':True,'excluded_rows':excluded,'duplicate_member_date_item_lines':int(repeats.sum()),
++      'collapsed_source_row_positions':collapsed_positions,'presence_collapse_lineage':collapse_lineage,'normalization_variant_collisions':collisions,
++      'unique_members':int(df.Member_number.nunique()),'unique_items':int(df.itemDescription.nunique()),
++      'clean_unique_member_date_item_lines':len(df),
++      'date_min':df.Date.min().date().isoformat() if len(df) else None,
++      'date_max':df.Date.max().date().isoformat() if len(df) else None,
++      'collapse_policy':'Presence only; repeat lines may represent quantities or separate same-day visits, not errors'}
++    assert len(raw)==len(df)+audit['invalid_rows_excluded']+audit['duplicate_member_date_item_lines']
++    return df,audit
+ 
+ 
+ def build_baskets(clean: pd.DataFrame) -> pd.DataFrame:
+@@ -58,6 +74,12 @@
+ 
+ def chronological_split(baskets: pd.DataFrame, train_frac: float = .6, val_frac: float = .2):
+     """Split by unique *dates*, no day shared across partitions."""
++    if not isinstance(baskets,pd.DataFrame) or baskets.empty or 'Date' not in baskets:
++        raise ValueError('Nonempty basket frame with Date required')
++    if not pd.api.types.is_datetime64_any_dtype(baskets.Date) or baskets.Date.isna().any():
++        raise ValueError('Basket dates must be parsed datetime values without NaT')
++    if not all(isinstance(v,(int,float,np.number)) and np.isscalar(v) and np.isfinite(v) for v in [train_frac,val_frac]):
++        raise ValueError('Finite numeric fractions required')
+     if train_frac <= 0 or val_frac <= 0 or train_frac + val_frac >= 1:
+         raise ValueError("Invalid fractions")
+     ds = sorted(pd.to_datetime(baskets["Date"].unique()))
+@@ -72,23 +94,33 @@
+     if min(map(len, (tr, va, te))) == 0:
+         raise ValueError("Empty partition; revise fractions")
+     assert tr.Date.max() < va.Date.min() and va.Date.max() < te.Date.min()
++    assert len(tr)+len(va)+len(te)==len(baskets)
+     return tr, va, te
+ 
+ 
+ def apriori_itemsets(transactions: Iterable[Iterable[str]], min_support: float = .003,
+-                     max_len: int = 3) -> pd.DataFrame:
++                     max_len: int = 3, min_count: int = 1) -> pd.DataFrame:
+     """Vertical TID-set Apriori; count each item no more than once per basket."""
+-    if not 0 < min_support <= 1 or max_len < 1:
+-        raise ValueError("Invalid support or max_len")
+-    baskets = [frozenset(t) for t in transactions]
++    if not isinstance(min_support,(int,float,np.number)) or not np.isfinite(min_support) or not 0<min_support<=1:
++        raise ValueError('Invalid support')
++    if any(not isinstance(v,(int,np.integer)) or isinstance(v,(bool,np.bool_)) or v<1 for v in [max_len,min_count]):
++        raise ValueError('max_len and min_count must be positive integers')
++    baskets=[]
++    for transaction in transactions:
++        if isinstance(transaction,(str,bytes)):
++            raise ValueError('Each transaction must be an iterable of item labels, not a string')
++        items=list(transaction)
++        if any(not isinstance(item,str) or not item.strip() for item in items):
++            raise ValueError('Nonblank string product labels required')
++        baskets.append(frozenset(items))
+     n = len(baskets)
+     if not n:
+         raise ValueError("No transactions")
+-    required = max(2, ceil(min_support*n - 1e-12))
++    required = max(min_count, ceil(min_support*n - 1e-12))
+     tids = defaultdict(set)
+     for i, basket in enumerate(baskets):
+         for item in basket:
+-            tids[str(item)].add(i)
++            tids[item].add(i)
+     counts = {}
+     prev = set()
+     for item, ids in tids.items():
+@@ -130,8 +162,21 @@
+ def extract_rules(itemsets: pd.DataFrame, min_confidence: float = .08, min_lift:float = 1.01,
+                   min_joint_count: int = 10) -> pd.DataFrame:
+     """Directional single-consequent rules with empirical support/confidence/lift."""
+-    if not 0 < min_confidence <= 1 or min_lift < 0 or min_joint_count < 1:
+-        raise ValueError("Invalid rule criteria")
++    if not all(isinstance(v,(int,float,np.number)) and np.isfinite(v) for v in [min_confidence,min_lift]):
++        raise ValueError('Finite numeric rule criteria required')
++    if not 0<min_confidence<=1 or min_lift<0 or not isinstance(min_joint_count,(int,np.integer)) or isinstance(min_joint_count,(bool,np.bool_)) or min_joint_count<1:
++        raise ValueError('Invalid rule criteria')
++    if not {'itemset','count','support'}.issubset(itemsets.columns):
++        raise ValueError('Itemset/count/support columns required')
++    if not itemsets.empty:
++        counts=itemsets['count'].to_numpy(dtype=float);supports=itemsets['support'].to_numpy(dtype=float)
++        if not np.isfinite(counts).all() or not np.isfinite(supports).all() or np.any(counts<1) or np.any(counts!=np.floor(counts)) or np.any((supports<=0)|(supports>1)):
++            raise ValueError('Invalid itemset counts or supports')
++        denominators=counts/supports
++        if not np.allclose(denominators,denominators[0],rtol=1e-9,atol=1e-9) or not np.isclose(denominators[0],round(denominators[0])):
++            raise ValueError('Inconsistent basket support denominators')
++        keys=[frozenset(x) for x in itemsets.itemset]
++        if len(keys)!=len(set(keys)) or any(not x for x in keys):raise ValueError('Duplicate or empty itemsets')
+     lookup = {frozenset(row.itemset): (int(row["count"]), float(row.support))
+               for _,row in itemsets.iterrows()}
+     rows = []
+@@ -144,6 +189,8 @@
+                 continue
+             antecedent_count, ante_sup = lookup[antecedent]
+             consequent_sup = lookup[frozenset([consequent])][1]
++            if joint_count>antecedent_count or joint_sup>ante_sup or joint_sup>consequent_sup:
++                raise ValueError('Joint support exceeds subset support')
+             confidence = joint_count / antecedent_count
+             lift = confidence / consequent_sup
+             if confidence < min_confidence or lift < min_lift:
+@@ -181,6 +228,13 @@
+ 
+ def recommend(observed: Iterable[str], rules: pd.DataFrame | list[dict], popular: list[str],
+               k:int=3, fallback:bool=True) -> list[str]:
++    if not isinstance(k,(int,np.integer)) or isinstance(k,(bool,np.bool_)) or k<1:
++        raise ValueError('k must be a positive integer')
++    if isinstance(observed,(str,bytes)):
++        raise ValueError('Observed basket must contain item labels, not a single string')
++    observed=list(observed)
++    if any(not isinstance(x,str) or not x.strip() for x in observed):
++        raise ValueError('Nonblank string basket items required')
+     seen=frozenset(observed)
+     candidates={}
+     records=rules.to_dict("records") if isinstance(rules,pd.DataFrame) else rules
+@@ -201,11 +255,14 @@
+                               k:int=3, fallback:bool=True) -> dict:
+     if not examples:
+         return {"n_evaluable_baskets":0,"hit_at_k":None,"rule_coverage":None,"k":k}
++    records=rules.to_dict('records') if isinstance(rules,pd.DataFrame) else rules
+     matches=0; covered=0
+     for observed,hidden in examples:
+-        rule_recs=recommend(observed,rules,popular,k=k,fallback=False)
++        rule_recs=recommend(observed,records,popular,k=k,fallback=False)
+         covered+=bool(rule_recs)
+-        pred=recommend(observed,rules,popular,k=k,fallback=fallback)
++        pred=list(rule_recs)
++        if fallback and len(pred)<k:
++            pred.extend([x for x in popular if x not in observed and x not in pred][:k-len(pred)])
+         matches+=hidden in pred
+     return {"n_evaluable_baskets":len(examples), "hit_at_k":matches/len(examples),
+             "rule_coverage":covered/len(examples),"k":k}
+@@ -227,7 +284,10 @@
+                      "train_joint_count":int(r.joint_count), "train_confidence":float(r.confidence),
+                      "train_lift":float(r.lift), "test_antecedent_count":lhs_n,
+                      "test_joint_count":joint_n,"test_support":joint_n/n if n else None,
+-                     "test_confidence":conf,"test_lift":lift})
++                     "test_confidence":conf,"test_lift":lift,
++                     "test_baskets":n,"test_consequent_count":rhs_n,
++                     "test_consequent_support":rhs_n/n if n else None,
++                     "no_test_antecedent":lhs_n==0,"test_low_joint_count":joint_n<10})
+     return pd.DataFrame(rows)
+ 
+ 
+--- V1_original/src/rule_bundle.py
++++ Phase_05_V2/src/rule_bundle.py
+@@ -0,0 +1,39 @@
++"""Validate a portable, local JSON association-rule bundle."""
++import json,math,os
++from pathlib import Path
++from src.kdd_utils import recommend
++ROOT=Path(__file__).resolve().parents[1]
++
++def validate_bundle(bundle):
++ if not isinstance(bundle,dict) or not all(name in bundle for name in ['items','popular_items','rules']):
++  raise ValueError('Bundle requires items, popular_items and rules')
++ items=bundle['items'];popular=bundle['popular_items'];rules=bundle['rules']
++ if not isinstance(items,list) or not items or any(not isinstance(x,str) or not x.strip() for x in items) or len(items)!=len(set(items)):
++  raise ValueError('Unique nonblank string vocabulary required')
++ if not isinstance(popular,list) or len(popular)!=len(set(popular)) or set(popular)!=set(items):
++  raise ValueError('Popularity must be a unique ordering of training vocabulary')
++ if not isinstance(rules,list):raise ValueError('Rules must be a list')
++ for rule in rules:
++  if not isinstance(rule,dict):raise ValueError('Each rule must be a mapping')
++  lhs=rule.get('antecedent_items');rhs=rule.get('consequent_items')
++  if not isinstance(lhs,list) or not lhs or not isinstance(rhs,list) or len(rhs)!=1:
++   raise ValueError('Nonempty antecedent and single consequent required')
++  if any(not isinstance(x,str) or x not in items for x in lhs+rhs) or len(set(lhs))!=len(lhs) or set(lhs)&set(rhs):
++   raise ValueError('Invalid rule item sets')
++  for key in ['confidence','lift','support']:
++   value=rule.get(key)
++   if not isinstance(value,(int,float)) or isinstance(value,bool) or not math.isfinite(value) or value<=0 or (key!='lift' and value>1):
++    raise ValueError(f'Invalid rule metric: {key}')
++  if not isinstance(rule.get('joint_count'),int) or isinstance(rule['joint_count'],bool) or rule['joint_count']<1:
++   raise ValueError('Positive integer joint_count required')
++ return bundle
++
++def load_bundle(path=None):
++ supplied=path or os.getenv('KDD_MODEL_PATH')
++ path=Path(supplied) if supplied else ROOT/'artifacts/models/kdd_rule_bundle.json'
++ if not path.is_absolute():path=ROOT/path
++ return validate_bundle(json.loads(path.read_text(encoding='utf-8')))
++
++def suggest(observed,bundle,k=3,fallback=True):
++ validate_bundle(bundle)
++ return recommend(observed,bundle['rules'],bundle['popular_items'],k=k,fallback=fallback)
+--- V1_original/tests/conftest.py
++++ Phase_05_V2/tests/conftest.py
+@@ -0,0 +1,3 @@
++from pathlib import Path
++import sys
++sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+--- V1_original/tests/test_deployment.py
++++ Phase_05_V2/tests/test_deployment.py
+@@ -0,0 +1,16 @@
++from pathlib import Path
++import pytest
++from streamlit.testing.v1 import AppTest
++ROOT=Path(__file__).resolve().parents[1]
++
++def test_local_app_loads_actual_json_and_suggests(monkeypatch):
++ model=ROOT/'artifacts/models/kdd_rule_bundle.json'
++ if not model.exists():model=ROOT/'validation/review_runs/Phase_05_V2/artifacts/models/kdd_rule_bundle.json'
++ if not model.exists():pytest.skip('Real-data rule bundle has not been generated')
++ monkeypatch.setenv('KDD_MODEL_PATH',str(model))
++ app=AppTest.from_file(str(ROOT/'deployment/app.py')).run(timeout=20)
++ assert not app.exception and not app.error
++ app.multiselect[0].set_value(['fruit/vegetable juice']).run()
++ app.button[0].click().run()
++ assert not app.exception and not app.error
++ assert any('rolls/buns' in element.value for element in app.markdown)
+--- V1_original/tests/test_review_contracts.py
++++ Phase_05_V2/tests/test_review_contracts.py
+@@ -0,0 +1,153 @@
++from pathlib import Path
++import ast,json
++import pandas as pd
++import numpy as np
++import pytest
++from src.kdd_utils import clean_groceries
++ROOT=Path(__file__).resolve().parents[1]
++
++def test_cleaning_exclusion_reasons_and_presence_collapse_trace():
++ raw=pd.DataFrame([
++ {'Member_number':'001','Date':'03-04-2015','itemDescription':' Whole Milk '},
++ {'Member_number':'001','Date':'03-04-2015','itemDescription':'whole milk'},
++ {'Member_number':'  ','Date':'03-04-2015','itemDescription':'bread'},
++ {'Member_number':'2','Date':'31-02-2015','itemDescription':None},
++ {'Member_number':'3','Date':'03-04-2015','itemDescription':'  '}])
++ clean,a=clean_groceries(raw)
++ assert len(clean)==1 and clean.Member_number.iloc[0]=='001'
++ assert clean.Date.iloc[0]==pd.Timestamp('2015-04-03')
++ assert a['invalid_rows_excluded']==3 and a['duplicate_member_date_item_lines']==1
++ assert a['collapsed_source_row_positions']==[1]
++ assert a['presence_collapse_lineage']==[{'source_row_position':1,'retained_source_row_position':0}]
++ assert len(raw)==len(clean)+a['invalid_rows_excluded']+a['duplicate_member_date_item_lines']
++ assert a['invalid_reason_counts']['blank_member']==1 and a['invalid_reason_counts']['missing_item']==1
++ assert a['normalization_variant_collisions']['whole milk']==[' Whole Milk ','whole milk']
++ assert {x['source_row_position'] for x in a['excluded_rows']}=={2,3,4}
++
++def test_cleaning_preserves_distinct_product_names():
++ data=pd.DataFrame({'Member_number':['1']*3,'Date':['01-01-2015']*3,'itemDescription':['curd','curd cheese','milk/a']})
++ assert set(clean_groceries(data)[0].itemDescription)=={'curd','curd cheese','milk/a'}
++
++def test_empty_duplicate_headers_and_all_invalid_are_explicit():
++ with pytest.raises(ValueError):clean_groceries(pd.DataFrame())
++ data=pd.DataFrame({'Member_number':['1'],'Date':['bad'],'itemDescription':['milk']})
++ with pytest.raises(ValueError):clean_groceries(pd.concat([data,data[['Date']]],axis=1))
++ clean,a=clean_groceries(data)
++ assert clean.empty and a['invalid_rows_excluded']==1 and a['date_min'] is None
++
++def test_full_notebook_shared_utility_ast_parity():
++ book=json.loads((ROOT/'notebooks/01_KDD_Groceries_Market_Basket.ipynb').read_text(encoding='utf-8'))
++ assert ast.dump(ast.parse(''.join(book['cells'][5]['source'])))==ast.dump(ast.parse((ROOT/'src/kdd_utils.py').read_text(encoding='utf-8')))
++
++
++def test_baskets_preserve_member_day_and_are_source_row_order_invariant():
++ from src.kdd_utils import build_baskets,chronological_split
++ rows=[]
++ for day in range(1,13):
++  for member in ['001','002']:
++   for item in ['milk','bread']:
++    rows.append({'Member_number':member,'Date':f'{day:02d}-01-2015','itemDescription':item})
++ raw=pd.DataFrame(rows)
++ a=build_baskets(clean_groceries(raw)[0]);b=build_baskets(clean_groceries(raw.sample(frac=1,random_state=5))[0])
++ pd.testing.assert_frame_equal(a,b)
++ assert len(a)==24 and a.groupby('Member_number').size().tolist()==[12,12]
++ parts=chronological_split(a)
++ assert sum(map(len,parts))==24
++ assert not set(parts[0].Date)&set(parts[1].Date) and not set(parts[1].Date)&set(parts[2].Date)
++
++
++@pytest.mark.parametrize('fractions',[(np.nan,.2),(.6,np.inf),(.8,.3),(0,.2)])
++def test_bad_chronological_fractions_rejected(fractions):
++ from src.kdd_utils import chronological_split
++ frame=pd.DataFrame({'Date':pd.date_range('2015-01-01',periods=12)})
++ with pytest.raises(ValueError):chronological_split(frame,*fractions)
++
++def test_nat_and_unparsed_basket_dates_rejected():
++ from src.kdd_utils import chronological_split
++ frame=pd.DataFrame({'Date':list(pd.date_range('2015-01-01',periods=12))+[pd.NaT]})
++ with pytest.raises(ValueError,match='dates'):chronological_split(frame)
++ with pytest.raises(ValueError,match='dates'):chronological_split(pd.DataFrame({'Date':['01-01-2015']*12}))
++
++
++@pytest.mark.parametrize('support',[.125,.25,.5,1.0])
++@pytest.mark.parametrize('maximum',[1,2,3])
++def test_apriori_matches_exhaustive_counts(support,maximum):
++ from itertools import combinations
++ from math import ceil
++ from src.kdd_utils import apriori_itemsets
++ transactions=[['a','a','b'],['a','c'],['b','c'],['a','b','c'],['d'],[],['b','d'],['a']]
++ sets=[set(x) for x in transactions];universe=sorted(set().union(*sets));expected={}
++ for size in range(1,maximum+1):
++  for items in combinations(universe,size):
++   count=sum(set(items)<=basket for basket in sets)
++   if count>=ceil(support*len(sets)-1e-12):expected[frozenset(items)]=count
++ result=apriori_itemsets(transactions,support,maximum)
++ assert {r.itemset:r['count'] for _,r in result.iterrows()}==expected
++ for _,row in result.iterrows():assert row.support==pytest.approx(expected[row.itemset]/len(sets))
++ shuffled=apriori_itemsets(list(reversed(transactions)),support,maximum)
++ pd.testing.assert_frame_equal(result,shuffled)
++
++def test_explicit_minimum_count_and_bad_transaction_types():
++ from src.kdd_utils import apriori_itemsets
++ assert len(apriori_itemsets([['a'],['b']],.5,min_count=1))==2
++ assert apriori_itemsets([['a'],['b']],.5,min_count=2).empty
++ for bad in [[['a',1]],['whole milk']]:
++  with pytest.raises(ValueError):apriori_itemsets(bad,.1)
++ with pytest.raises(ValueError):apriori_itemsets([['a']],.1,max_len=1.5)
++
++def test_all_directional_rule_values_against_direct_baskets():
++ from src.kdd_utils import apriori_itemsets,extract_rules
++ transactions=[{'a','b'}]*4+[{'a'}]*2+[{'b'}]
++ rules=extract_rules(apriori_itemsets(transactions,.1),min_confidence=.01,min_lift=0,min_joint_count=1)
++ assert len(rules)==2
++ for _,rule in rules.iterrows():
++  lhs=set(rule.antecedents);rhs=set(rule.consequents)
++  joint=sum(lhs|rhs<=x for x in transactions);left=sum(lhs<=x for x in transactions);right=sum(rhs<=x for x in transactions);n=len(transactions)
++  assert rule.joint_count==joint and rule.antecedent_count==left
++  assert rule.support==pytest.approx(joint/n)
++  assert rule.confidence==pytest.approx(joint/left)
++  assert rule.lift==pytest.approx(joint*n/(left*right))
++  assert rule.leverage==pytest.approx(joint/n-left*right/n**2)
++ assert extract_rules(apriori_itemsets(transactions,.1),min_confidence=.01,min_lift=0,min_joint_count=5).empty
++
++def test_rule_invalid_metrics_and_duplicate_itemsets_rejected():
++ from src.kdd_utils import apriori_itemsets,extract_rules
++ fi=apriori_itemsets([['a','b'],['a','b']],.5)
++ with pytest.raises(ValueError):extract_rules(fi,min_lift=np.nan)
++ with pytest.raises(ValueError):extract_rules(pd.concat([fi,fi]),min_confidence=.1)
++ bad=fi.copy();bad.loc[0,'support']=.123
++ with pytest.raises(ValueError):extract_rules(bad,min_confidence=.1)
++
++
++def test_cached_evaluation_matches_original_reference():
++ import zipfile
++ from src.kdd_utils import apriori_itemsets,extract_rules,basket_completion_metrics,hide_one_per_basket
++ with zipfile.ZipFile(ROOT/'reviews/version_snapshots/V1_original.zip') as archive:
++  original={};exec(archive.read('src/kdd_utils.py').decode('utf-8'),original)
++ transactions=[['a','b']]*10+[['a','c']]*5+[['b','c']]*3
++ rules=extract_rules(apriori_itemsets(transactions,.1),min_confidence=.05,min_lift=0,min_joint_count=1)
++ examples=hide_one_per_basket(pd.DataFrame({'items':transactions}),42)
++ for k in [1,3,5]:
++  for fallback in [False,True]:
++   assert basket_completion_metrics(examples,rules,['a','b','c','d'],k,fallback)==original['basket_completion_metrics'](examples,rules,['a','b','c','d'],k,fallback)
++
++
++@pytest.mark.parametrize('k',[0,-1,1.5,True])
++def test_recommendation_size_contract(k):
++ from src.kdd_utils import recommend
++ with pytest.raises(ValueError):recommend(['a'],[],['a','b'],k=k)
++
++def test_string_observed_basket_rejected_and_unknown_items_safe():
++ from src.kdd_utils import recommend
++ with pytest.raises(ValueError):recommend('whole milk',[],['whole milk'])
++ assert recommend(['unknown'],[],['a','b'],k=3)==['a','b']
++ assert recommend(['unknown'],[],['a','b'],k=3,fallback=False)==[]
++
++def test_json_bundle_rejects_malformed_metrics_and_item_sets():
++ from src.rule_bundle import validate_bundle
++ model={'items':['a','b'],'popular_items':['a','b'],'rules':[{'antecedent_items':['a'],'consequent_items':['b'],'confidence':.5,'lift':1.2,'support':.1,'joint_count':2}]}
++ validate_bundle(model)
++ model['rules'][0]['confidence']=float('nan')
++ with pytest.raises(ValueError):validate_bundle(model)
++ model['rules'][0]['confidence']=.5;model['rules'][0]['consequent_items']=['a','b']
++ with pytest.raises(ValueError):validate_bundle(model)
+--- V1_original/validation/review_tools.py
++++ Phase_05_V2/validation/review_tools.py
+@@ -0,0 +1,96 @@
++"""Traceable review records and source checkpoints; no invented execution results."""
++from pathlib import Path
++from datetime import datetime, timezone
++import hashlib
++import json
++import zipfile
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def checkpoint(name):
++    dest = ROOT / 'reviews/version_snapshots'
++    dest.mkdir(exist_ok=True, parents=True)
++    files = [p for p in ROOT.rglob('*') if p.is_file()
++             and not any(x in p.parts for x in ['version_snapshots', 'review_runs', '__pycache__', '.pytest_cache', 'data', 'artifacts'])]
++    with zipfile.ZipFile(dest / f'{name}.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
++        for path in files:
++            archive.write(path, str(path.relative_to(ROOT)))
++    manifest = {'timestamp_utc': datetime.now(timezone.utc).isoformat(),
++                'files': {str(p.relative_to(ROOT)).replace('\\', '/'): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
++    (dest / f'{name}_manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
++    import difflib
++    base = name.replace('_V3', '_V2') if name.endswith('_V3') and name.startswith('Phase_') else 'V1_original'
++    archive_path = dest / f'{base}.zip'
++    if archive_path.exists():
++        changes = []
++        with zipfile.ZipFile(archive_path) as original:
++            for path in files:
++                relative = str(path.relative_to(ROOT)).replace('\\', '/')
++                if path.suffix not in ['.py','.md','.txt','.ipynb'] or relative.startswith('reviews/'):
++                    continue
++                before = original.read(relative).decode('utf-8').splitlines(True) if relative in original.namelist() else []
++                after = path.read_text(encoding='utf-8').splitlines(True)
++                changes.extend(difflib.unified_diff(before, after, fromfile=base+'/'+relative, tofile=name+'/'+relative))
++        (dest / f'{name}.diff').write_text(''.join(changes), encoding='utf-8')
++
++
++def critique(phase, round_number, response, score, evidence):
++    directory = next((ROOT / 'reviews').glob(f'Phase_{phase:02d}_*'))
++    version = 'V1 original' if round_number == 1 else 'actual implemented V2'
++    prompt = (directory / 'Critic_Prompt.md').read_text(encoding='utf-8')
++    instruction = f'Review round {round_number} against {version} for this phase only. Evidence inspected: {evidence}. Identify actual weaknesses and justified corrections. Record actual identity and limits; the expert persona is a review style, not real credentials. Do not optimize on final test outcomes.'
++    document = f'''# Critique {round_number}: {directory.name} - {version}
++
++Reviewer: Codex, GPT-6-based coding agent; exact backend model identifier not exposed. One same-session reviewer, not an independent external model or an assertion of academic credentials.
++Timestamp UTC: {datetime.now(timezone.utc).isoformat()}
++Evidence scope: {evidence}. Notebook cell references are original zero-based indexes, retained as stable original-NN IDs after revision.
++
++## Exact phase-specific prompt
++
++```text
++{prompt.rstrip()}
++```
++
++## Exact round instruction
++
++```text
++{instruction}
++```
++
++## Actual review response
++
++{response}
++
++**Overall quality score: {score}/10.** Subjective AI methodological/evidence assessment, not experimentally measured model performance or an assignment grade. No independent reviewer agreement is claimed. This document is the actual structured response authored in this Codex session; it is not a transcript attributed to a different model.
++'''
++    (directory / f'critique_v{round_number}.md').write_text(document, encoding='utf-8')
++
++
++def revision(phase, version, text):
++    directory = next((ROOT / 'reviews').glob(f'Phase_{phase:02d}_*'))
++    filename = 'revision_v2.md' if version == 2 else 'final_v3.md'
++    (directory / filename).write_text(f'# {directory.name}: V{version}\n\nTimestamp UTC: {datetime.now(timezone.utc).isoformat()}\nImplementer: Codex (GPT-6-based; exact backend ID unavailable).\n\n{text}\n', encoding='utf-8')
++    with (ROOT / 'reports/KDD_Report.md').open('a', encoding='utf-8') as report:
++        report.write(f'\n\n### Review revision {directory.name} V{version}\n\n{text}\n')
++
++
++def notebook():
++    return json.loads((ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb').read_text(encoding='utf-8'))
++
++
++def save_notebook(book):
++    for index, cell in enumerate(book['cells']):
++        cell['id'] = f'original-{index:02d}'
++        if cell['cell_type'] == 'code':
++            cell['outputs'] = []
++            cell['execution_count'] = None
++    (ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb').write_text(json.dumps(book, indent=1, ensure_ascii=False)+'\n', encoding='utf-8')
++
++
++def set_cell(book, index, text):
++    book['cells'][index]['source'] = text.splitlines(keepends=True)
++
++
++def cell(book, index):
++    return ''.join(book['cells'][index]['source'])
+--- V1_original/reports/generated_artifacts/metrics/results_summary.md
++++ Phase_05_V2/reports/generated_artifacts/metrics/results_summary.md
+@@ -0,0 +1,19 @@
++# KDD — Verified execution result summary
++
++Data source: Kaggle heeraldedhia/groceries-dataset
++Purchase lines: 38,765
++Reconstructed baskets: 14,963
++Train/validation/test: 9,399/2,771/2,793
++Selected support/confidence: 0.0030/0.100
++Number of mined frequent itemsets: 165
++Number of directional rules: 3
++Test evaluable multi-item baskets: 2,757
++
++## Frozen held-out basket-completion metrics
++
++- Popularity top-3 baseline: hit@3=0.1850; rule coverage=0.0000
++- Apriori rules only: hit@3=0.0033; rule coverage=0.0914
++- Apriori rules + popularity fallback: hit@3=0.1850; rule coverage=0.0914
++
++These are offline within-basket tests; not observed recommendation click-through, purchase uplift, or revenue.
++KDD stages: Selection, Preprocessing, Transformation, Data Mining, Interpretation/Evaluation.

@@ -1,0 +1,14 @@
+{
+  "train": {
+    "n": 4225,
+    "membership_sha256": "888f51adf1feb4a2f8544e92406777256a027358f8d3be8e5d63ac6ce1ff4ebd"
+  },
+  "validation": {
+    "n": 1409,
+    "membership_sha256": "04be823d0ccaba139925091c834844278af77bb00936f545e9705320adf71480"
+  },
+  "test": {
+    "n": 1409,
+    "membership_sha256": "1ad8aefb7e34776a78d76765d2465c630a41b3813b1d7d96d0d1b03d049776f6"
+  }
+}

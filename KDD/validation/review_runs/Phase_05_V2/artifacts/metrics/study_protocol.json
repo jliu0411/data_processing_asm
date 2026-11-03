@@ -1,0 +1,29 @@
+{
+  "unit": "unique item presence per Member_number and calendar Date; proxy receipt",
+  "date_partition_fractions": [
+    0.6,
+    0.2,
+    0.2
+  ],
+  "max_itemset_length": 3,
+  "support_grid": [
+    0.0015,
+    0.003,
+    0.005
+  ],
+  "confidence_grid": [
+    0.05,
+    0.1,
+    0.15
+  ],
+  "minimum_lift": 1.01,
+  "minimum_joint_count": 10,
+  "k": 3,
+  "validation_mask_seed": 42,
+  "test_mask_seed": 43,
+  "ranking": "confidence * log1p(lift) * sqrt(training joint count); alphabetical product tie break",
+  "selection": "validation hybrid hit@3, rules-only hit@3, coverage, then stronger support; preserve confidence grid order on ties",
+  "comparison": "Popularity only, rules only, and identical rules plus training popularity fallback",
+  "decision": "No demonstrated offline improvement if hybrid does not beat popularity; no online/causal benefit inferred",
+  "test_status": "Uploaded original test metrics already exposed; later runs are fixed-protocol replays, not independent confirmations"
+}

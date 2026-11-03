@@ -1,0 +1,1856 @@
+--- Phase_01_V2/notebooks/01_KDD_Groceries_Market_Basket.ipynb
++++ Phase_01_V3/notebooks/01_KDD_Groceries_Market_Basket.ipynb
+@@ -1,762 +1,779 @@
+-{
+- "cells": [
+-  {
+-   "cell_type": "markdown",
+-   "id": "original-00",
+-   "metadata": {},
+-   "source": [
+-    "# KDD Project — Discovering Grocery Purchasing Associations\n",
+-    "\n",
+-    "**Graduate-level data mining | Knowledge Discovery in Databases (KDD) | Dataset: [Kaggle Groceries (Heeral Dedhia)](https://www.kaggle.com/datasets/heeraldedhia/groceries-dataset)**\n",
+-    "\n",
+-    "**Research question:** Which items occur together more often than expected, and can association rules assist with a constrained *offline basket-completion* task?\n",
+-    "\n",
+-    "The five KDD stages are **(1) Selection, (2) Preprocessing, (3) Transformation, (4) Data Mining, (5) Interpretation/Evaluation**. The five stages are iterative. Association is **not** causal evidence. The raw data has no receipt ID, item quantities, revenue, product prices, promotion exposure or verified within-basket sequence.\n",
+-    "\n",
+-    "**Honesty:** Results below are real only if this notebook runs against the original dataset. The offline hold-one-item-out test does not demonstrate actual recommendation effectiveness or incremental revenue."
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-01",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "import os, sys, json, hashlib, zipfile, shutil, subprocess\n",
+-    "from datetime import datetime, timezone\n",
+-    "from pathlib import Path\n",
+-    "import numpy as np\n",
+-    "import pandas as pd\n",
+-    "import matplotlib.pyplot as plt\n",
+-    "from IPython.display import display\n",
+-    "SEED=42\n",
+-    "np.random.seed(SEED)\n",
+-    "ART=Path(os.getenv('KDD_ARTIFACT_DIR','artifacts'))\n",
+-    "for d in ['figures','metrics','models']:(ART/d).mkdir(parents=True,exist_ok=True)\n",
+-    "print('Python',sys.version.split()[0],'pandas',pd.__version__)\n",
+-    "print('Artifacts directory',ART.resolve())"
+-   ]
+-  },
+-  {
+-   "cell_type": "markdown",
+-   "id": "original-02",
+-   "metadata": {},
+-   "source": [
+-    "## Stage 1 — Selection\n",
+-    "\n",
+-    "**1. Define the objective:** Discover recurrent product combinations and evaluate whether rule-based rankings outperform simple popularity recommendations. Success is defined **before** opening the holdout period: compare hit@3 on a validation basket-completion task, report rule coverage, and require concrete support counts. Real promotion ROI is not measurable in these data.\n",
+-    "\n",
+-    "**2. Select the data:** The Kaggle dataset consists of purchase-line records with `Member_number`, `Date` (day-month-year), and `itemDescription`. One line is **not** necessarily a receipt. We reconstruct a proxy basket per `(Member_number, Date)`; separate visits on the same day cannot be disentangled. The same member may legitimately appear across many dates.\n",
+-    "\n",
+-    "**3. Collect provenance:** Use Kaggle directly when possible. Optional fallback is a public copy with matching schema; validate row counts against the data card before interpreting results. No private customer data are included in the project files."
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-03",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "DATA_FILE=Path(os.getenv('KDD_DATA_PATH','data/raw/Groceries_dataset.csv'))\n",
+-    "DATA_FILE.parent.mkdir(parents=True,exist_ok=True)\n",
+-    "DATA_PROVENANCE='local path (verify provenance manually)'\n",
+-    "if not DATA_FILE.exists():\n",
+-    "    try:\n",
+-    "        try: import kagglehub\n",
+-    "        except ImportError:\n",
+-    "            subprocess.check_call([sys.executable,'-m','pip','install','-q','kagglehub'])\n",
+-    "            import kagglehub\n",
+-    "        location=Path(kagglehub.dataset_download('heeraldedhia/groceries-dataset'))\n",
+-    "        matches=sorted(location.rglob('*.csv'))\n",
+-    "        matches=[p for p in matches if {'Member_number','Date','itemDescription'}.issubset(pd.read_csv(p,nrows=0).columns)]\n",
+-    "        if not matches: raise FileNotFoundError('No CSV with the expected schema in Kaggle download')\n",
+-    "        shutil.copy2(matches[0],DATA_FILE)\n",
+-    "        DATA_PROVENANCE='Kaggle heeraldedhia/groceries-dataset'\n",
+-    "    except Exception as kaggle_error:\n",
+-    "        print('Kaggle download unavailable:',str(kaggle_error)[:220])\n",
+-    "        from urllib.request import urlretrieve\n",
+-    "        mirror='https://gist.githubusercontent.com/ahbanavi/0b1f62713bdf8bd32da0e17ae07e0fad/raw/3974126661c5d25505ead0b23dee70eee2a4f83a/Groceries_dataset.csv'\n",
+-    "        try:\n",
+-    "            urlretrieve(mirror,DATA_FILE)\n",
+-    "            DATA_PROVENANCE='public GitHub gist mirror; Kaggle dataset source'\n",
+-    "        except Exception as e:\n",
+-    "            raise RuntimeError('Could not fetch public data. Manually upload Groceries_dataset.csv and set KDD_DATA_PATH to it.') from e\n",
+-    "raw=pd.read_csv(DATA_FILE,dtype={'Member_number':'string'})\n",
+-    "assert {'Member_number','Date','itemDescription'}.issubset(raw.columns)\n",
+-    "assert len(raw)>=100, 'Dataset unexpectedly small: verify data source'\n",
+-    "source_sha256=hashlib.sha256(DATA_FILE.read_bytes()).hexdigest()\n",
+-    "print('Source:', DATA_PROVENANCE, 'file:',DATA_FILE,'SHA256:',source_sha256)\n",
+-    "print('Raw purchase lines:',len(raw),'columns:',list(raw.columns))\n",
+-    "display(raw.head(5))\n",
+-    "EXPECTED_SOURCE_SHA256='009a65ac0b8d8679b2a3fbc6c491aea307a42ad928f348c5add75e899c9c54fd'\n",
+-    "if set(raw.columns)!={'Member_number','Date','itemDescription'} or len(raw)!=38765:\n",
+-    "    raise ValueError('Unexpected original Groceries dimensions/schema; audit source version')\n",
+-    "if source_sha256 != EXPECTED_SOURCE_SHA256:\n",
+-    "    raise ValueError('Input differs from the preserved Kaggle snapshot; verify changed version explicitly')\n",
+-    "acquisition_file=DATA_FILE.parent/'acquisition.json'\n",
+-    "if acquisition_file.exists():\n",
+-    "    acquisition=json.loads(acquisition_file.read_text(encoding='utf-8'))\n",
+-    "    if acquisition.get('sha256')==source_sha256:DATA_PROVENANCE=acquisition['method']+'; '+acquisition['url']\n",
+-    "source_record={'source':'heeraldedhia/groceries-dataset','method':DATA_PROVENANCE,\n",
+-    " 'file':str(DATA_FILE),'sha256':source_sha256,'rows':len(raw),'columns':list(raw.columns),\n",
+-    " 'matches_preserved_original':source_sha256==EXPECTED_SOURCE_SHA256}\n",
+-    "(ART/'metrics/source_identity.json').write_text(json.dumps(source_record,indent=2),encoding='utf-8')\n"
+-   ]
+-  },
+-  {
+-   "cell_type": "markdown",
+-   "id": "original-04",
+-   "metadata": {},
+-   "source": [
+-    "## Stage 2 — Preprocessing\n",
+-    "\n",
+-    "Audit missing, malformed dates, item names, and repeated `(member,date,item)` purchase lines. Duplicates may represent **quantity**, not invalid transactions; basket-presence analysis collapses repeats without interpreting amounts. Standardize item text with lowercase/trim; never discard a rare item just because it appears unusual."
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-05",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "\"\"\"Transparent, deterministic basket construction, Apriori and rule-based assessment.\n",
+-    "\n",
+-    "All measurements are transaction-level. A basket is member_id + date, a proxy\n",
+-    "for an actual receipt (no receipt identifier exists in the source dataset).\n",
+-    "\"\"\"\n",
+-    "from __future__ import annotations\n",
+-    "\n",
+-    "from collections import Counter, defaultdict\n",
+-    "from itertools import combinations\n",
+-    "from math import ceil, log1p, sqrt\n",
+-    "from typing import Iterable\n",
+-    "import numpy as np\n",
+-    "import pandas as pd\n",
+-    "\n",
+-    "REQUIRED = {\"Member_number\", \"Date\", \"itemDescription\"}\n",
+-    "\n",
+-    "\n",
+-    "def clean_groceries(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:\n",
+-    "    \"\"\"Clean member/date/item records without interpreting repeated lines as bad data.\"\"\"\n",
+-    "    missing = REQUIRED - set(raw.columns)\n",
+-    "    if missing:\n",
+-    "        raise ValueError(f\"Required columns absent: {sorted(missing)}\")\n",
+-    "    df = raw[list(sorted(REQUIRED))].copy()\n",
+-    "    n_rows = len(df)\n",
+-    "    null_by_col = {c: int(df[c].isna().sum()) for c in sorted(REQUIRED)}\n",
+-    "    df[\"Member_number\"] = df[\"Member_number\"].astype(\"string\").str.strip()\n",
+-    "    df[\"itemDescription\"] = df[\"itemDescription\"].astype(\"string\").str.strip().str.lower()\n",
+-    "    df[\"Date\"] = pd.to_datetime(df[\"Date\"], format=\"%d-%m-%Y\", errors=\"coerce\")\n",
+-    "    invalid = df[\"Member_number\"].isna() | df[\"Member_number\"].eq(\"\") | df[\"itemDescription\"].isna() | df[\"itemDescription\"].eq(\"\") | df[\"Date\"].isna()\n",
+-    "    bad = int(invalid.sum())\n",
+-    "    df = df.loc[~invalid].copy()\n",
+-    "    repeat_rows = int(df.duplicated([\"Member_number\", \"Date\", \"itemDescription\"]).sum())\n",
+-    "    df = df.drop_duplicates([\"Member_number\", \"Date\", \"itemDescription\"])\n",
+-    "    assert df.notna().all().all()\n",
+-    "    audit = {\"raw_purchase_lines\": n_rows, \"null_by_column\": null_by_col,\n",
+-    "             \"invalid_rows_excluded\": bad, \"duplicate_member_date_item_lines\": repeat_rows,\n",
+-    "             \"unique_members\": int(df[\"Member_number\"].nunique()),\n",
+-    "             \"unique_items\": int(df[\"itemDescription\"].nunique()),\n",
+-    "             \"clean_unique_member_date_item_lines\": len(df),\n",
+-    "             \"date_min\": df[\"Date\"].min().date().isoformat() if len(df) else None,\n",
+-    "             \"date_max\": df[\"Date\"].max().date().isoformat() if len(df) else None}\n",
+-    "    return df, audit\n",
+-    "\n",
+-    "\n",
+-    "def build_baskets(clean: pd.DataFrame) -> pd.DataFrame:\n",
+-    "    if not set(REQUIRED).issubset(clean.columns):\n",
+-    "        raise ValueError(\"Expected cleaned grocery records\")\n",
+-    "    baskets = (clean.groupby([\"Member_number\", \"Date\"], sort=True, observed=True)[\"itemDescription\"]\n",
+-    "               .agg(lambda s: tuple(sorted(set(s.dropna()))))\n",
+-    "               .reset_index(name=\"items\"))\n",
+-    "    if baskets.empty:\n",
+-    "        raise ValueError(\"No baskets after cleaning\")\n",
+-    "    if baskets[\"items\"].map(len).min() < 1:\n",
+-    "        raise ValueError(\"Empty basket found\")\n",
+-    "    baskets[\"basket_size\"] = baskets[\"items\"].map(len)\n",
+-    "    return baskets\n",
+-    "\n",
+-    "\n",
+-    "def chronological_split(baskets: pd.DataFrame, train_frac: float = .6, val_frac: float = .2):\n",
+-    "    \"\"\"Split by unique *dates*, no day shared across partitions.\"\"\"\n",
+-    "    if train_frac <= 0 or val_frac <= 0 or train_frac + val_frac >= 1:\n",
+-    "        raise ValueError(\"Invalid fractions\")\n",
+-    "    ds = sorted(pd.to_datetime(baskets[\"Date\"].unique()))\n",
+-    "    if len(ds) < 6:\n",
+-    "        raise ValueError(\"Need at least six distinct dates\")\n",
+-    "    n1, n2 = max(1, int(len(ds)*train_frac)), max(1,int(len(ds)*val_frac))\n",
+-    "    train_end = ds[n1 - 1]\n",
+-    "    val_end = ds[n1+n2 - 1]\n",
+-    "    tr = baskets.loc[baskets.Date <= train_end].copy().reset_index(drop=True)\n",
+-    "    va = baskets.loc[(baskets.Date > train_end) & (baskets.Date <= val_end)].copy().reset_index(drop=True)\n",
+-    "    te = baskets.loc[baskets.Date > val_end].copy().reset_index(drop=True)\n",
+-    "    if min(map(len, (tr, va, te))) == 0:\n",
+-    "        raise ValueError(\"Empty partition; revise fractions\")\n",
+-    "    assert tr.Date.max() < va.Date.min() and va.Date.max() < te.Date.min()\n",
+-    "    return tr, va, te\n",
+-    "\n",
+-    "\n",
+-    "def apriori_itemsets(transactions: Iterable[Iterable[str]], min_support: float = .003,\n",
+-    "                     max_len: int = 3) -> pd.DataFrame:\n",
+-    "    \"\"\"Vertical TID-set Apriori; count each item no more than once per basket.\"\"\"\n",
+-    "    if not 0 < min_support <= 1 or max_len < 1:\n",
+-    "        raise ValueError(\"Invalid support or max_len\")\n",
+-    "    baskets = [frozenset(t) for t in transactions]\n",
+-    "    n = len(baskets)\n",
+-    "    if not n:\n",
+-    "        raise ValueError(\"No transactions\")\n",
+-    "    required = max(2, ceil(min_support*n - 1e-12))\n",
+-    "    tids = defaultdict(set)\n",
+-    "    for i, basket in enumerate(baskets):\n",
+-    "        for item in basket:\n",
+-    "            tids[str(item)].add(i)\n",
+-    "    counts = {}\n",
+-    "    prev = set()\n",
+-    "    for item, ids in tids.items():\n",
+-    "        if len(ids) >= required:\n",
+-    "            key = (item,)\n",
+-    "            counts[key] = len(ids)\n",
+-    "            prev.add(key)\n",
+-    "    for k in range(2, max_len+1):\n",
+-    "        prev_sorted = sorted(prev)\n",
+-    "        candidates = set()\n",
+-    "        for i, left in enumerate(prev_sorted):\n",
+-    "            for right in prev_sorted[i+1:]:\n",
+-    "                combo = tuple(sorted(set(left)|set(right)))\n",
+-    "                if len(combo) != k:\n",
+-    "                    continue\n",
+-    "                if all(tuple(x) in prev for x in combinations(combo, k-1)):\n",
+-    "                    candidates.add(combo)\n",
+-    "        next_level = set()\n",
+-    "        for combo in sorted(candidates):\n",
+-    "            first = min(combo, key=lambda x:len(tids[x]))\n",
+-    "            ids = tids[first].copy()\n",
+-    "            for item in combo:\n",
+-    "                if item != first:\n",
+-    "                    ids.intersection_update(tids[item])\n",
+-    "                if len(ids) < required:\n",
+-    "                    break\n",
+-    "            if len(ids) >= required:\n",
+-    "                counts[combo] = len(ids)\n",
+-    "                next_level.add(combo)\n",
+-    "        prev = next_level\n",
+-    "        if not prev:\n",
+-    "            break\n",
+-    "    rows = [{\"itemset\":frozenset(k),\"itemset_str\":\" | \".join(k), \"n_items\":len(k),\n",
+-    "             \"count\":v,\"support\":v/n} for k,v in counts.items()]\n",
+-    "    return (pd.DataFrame(rows, columns=[\"itemset\",\"itemset_str\",\"n_items\",\"count\",\"support\"])\n",
+-    "            .sort_values([\"n_items\",\"support\",\"itemset_str\"],ascending=[True,False,True]).reset_index(drop=True))\n",
+-    "\n",
+-    "\n",
+-    "def extract_rules(itemsets: pd.DataFrame, min_confidence: float = .08, min_lift:float = 1.01,\n",
+-    "                  min_joint_count: int = 10) -> pd.DataFrame:\n",
+-    "    \"\"\"Directional single-consequent rules with empirical support/confidence/lift.\"\"\"\n",
+-    "    if not 0 < min_confidence <= 1 or min_lift < 0 or min_joint_count < 1:\n",
+-    "        raise ValueError(\"Invalid rule criteria\")\n",
+-    "    lookup = {frozenset(row.itemset): (int(row[\"count\"]), float(row.support))\n",
+-    "              for _,row in itemsets.iterrows()}\n",
+-    "    rows = []\n",
+-    "    for itemset, (joint_count, joint_sup) in lookup.items():\n",
+-    "        if len(itemset) < 2 or joint_count < min_joint_count:\n",
+-    "            continue\n",
+-    "        for consequent in sorted(itemset):\n",
+-    "            antecedent = itemset-{consequent}\n",
+-    "            if antecedent not in lookup or frozenset([consequent]) not in lookup:\n",
+-    "                continue\n",
+-    "            antecedent_count, ante_sup = lookup[antecedent]\n",
+-    "            consequent_sup = lookup[frozenset([consequent])][1]\n",
+-    "            confidence = joint_count / antecedent_count\n",
+-    "            lift = confidence / consequent_sup\n",
+-    "            if confidence < min_confidence or lift < min_lift:\n",
+-    "                continue\n",
+-    "            rows.append({\"antecedents\":frozenset(antecedent), \"consequents\":frozenset([consequent]),\n",
+-    "                         \"antecedent\":\" | \".join(sorted(antecedent)), \"consequent\":consequent,\n",
+-    "                         \"antecedent_count\":antecedent_count,\"joint_count\":joint_count,\n",
+-    "                         \"support\":joint_sup,\"confidence\":confidence,\"lift\":lift,\n",
+-    "                         \"leverage\":joint_sup - ante_sup*consequent_sup,\n",
+-    "                         \"antecedent_support\":ante_sup,\"consequent_support\":consequent_sup})\n",
+-    "    columns=[\"antecedents\",\"consequents\",\"antecedent\",\"consequent\",\"antecedent_count\",\n",
+-    "             \"joint_count\",\"support\",\"confidence\",\"lift\",\"leverage\",\"antecedent_support\",\"consequent_support\"]\n",
+-    "    return (pd.DataFrame(rows,columns=columns)\n",
+-    "            .sort_values([\"lift\",\"joint_count\",\"antecedent\",\"consequent\"],ascending=[False,False,True,True])\n",
+-    "            .reset_index(drop=True))\n",
+-    "\n",
+-    "\n",
+-    "def item_popularity(transactions) -> list[str]:\n",
+-    "    counts=Counter(item for t in transactions for item in set(t))\n",
+-    "    return [name for name,_ in sorted(counts.items(),key=lambda x:(-x[1], x[0]))]\n",
+-    "\n",
+-    "\n",
+-    "def hide_one_per_basket(baskets:pd.DataFrame, seed:int=42) -> list[tuple[frozenset, str]]:\n",
+-    "    \"\"\"Deterministic offline task: hide one product in every multi-item basket.\"\"\"\n",
+-    "    rng=np.random.default_rng(seed)\n",
+-    "    observations=[]\n",
+-    "    for items in baskets[\"items\"]:\n",
+-    "        items=sorted(set(items))\n",
+-    "        if len(items)<2:\n",
+-    "            continue\n",
+-    "        hidden = items[int(rng.integers(len(items)))]\n",
+-    "        observations.append((frozenset(items)-{hidden},hidden))\n",
+-    "    return observations\n",
+-    "\n",
+-    "\n",
+-    "def recommend(observed: Iterable[str], rules: pd.DataFrame | list[dict], popular: list[str],\n",
+-    "              k:int=3, fallback:bool=True) -> list[str]:\n",
+-    "    seen=frozenset(observed)\n",
+-    "    candidates={}\n",
+-    "    records=rules.to_dict(\"records\") if isinstance(rules,pd.DataFrame) else rules\n",
+-    "    for rule in records:\n",
+-    "        lhs = frozenset(rule.get(\"antecedents\",rule.get(\"antecedent_items\",[])))\n",
+-    "        rhs = next(iter(rule.get(\"consequents\",rule.get(\"consequent_items\",[]))),None)\n",
+-    "        if not lhs or not lhs.issubset(seen) or rhs is None or rhs in seen:\n",
+-    "            continue\n",
+-    "        score=float(rule[\"confidence\"])*log1p(float(rule[\"lift\"]))*sqrt(float(rule[\"joint_count\"]))\n",
+-    "        candidates[rhs]=max(candidates.get(rhs,0),score)\n",
+-    "    result = [x for x,_ in sorted(candidates.items(),key=lambda x:(-x[1],x[0]))][:k]\n",
+-    "    if fallback and len(result)<k:\n",
+-    "        result.extend([x for x in popular if x not in seen and x not in result][:k-len(result)])\n",
+-    "    return result\n",
+-    "\n",
+-    "\n",
+-    "def basket_completion_metrics(examples:list[tuple[frozenset,str]], rules, popular:list[str],\n",
+-    "                              k:int=3, fallback:bool=True) -> dict:\n",
+-    "    if not examples:\n",
+-    "        return {\"n_evaluable_baskets\":0,\"hit_at_k\":None,\"rule_coverage\":None,\"k\":k}\n",
+-    "    matches=0; covered=0\n",
+-    "    for observed,hidden in examples:\n",
+-    "        rule_recs=recommend(observed,rules,popular,k=k,fallback=False)\n",
+-    "        covered+=bool(rule_recs)\n",
+-    "        pred=recommend(observed,rules,popular,k=k,fallback=fallback)\n",
+-    "        matches+=hidden in pred\n",
+-    "    return {\"n_evaluable_baskets\":len(examples), \"hit_at_k\":matches/len(examples),\n",
+-    "            \"rule_coverage\":covered/len(examples),\"k\":k}\n",
+-    "\n",
+-    "\n",
+-    "def holdout_rule_stability(rules:pd.DataFrame, test_baskets:pd.DataFrame,top_n=20):\n",
+-    "    \"\"\"Entire-basket support/confidence on held-out period; *not* intervention effect.\"\"\"\n",
+-    "    rows=[]\n",
+-    "    items=[frozenset(b) for b in test_baskets[\"items\"]]\n",
+-    "    n=len(items)\n",
+-    "    for _,r in rules.head(top_n).iterrows():\n",
+-    "        lhs=frozenset(r.antecedents); rhs=frozenset(r.consequents)\n",
+-    "        lhs_n=sum(lhs.issubset(b) for b in items)\n",
+-    "        joint_n=sum((lhs|rhs).issubset(b) for b in items)\n",
+-    "        rhs_n=sum(rhs.issubset(b) for b in items)\n",
+-    "        conf=joint_n/lhs_n if lhs_n else None\n",
+-    "        lift=conf/(rhs_n/n) if (conf is not None and rhs_n) else None\n",
+-    "        rows.append({\"antecedent\":r.antecedent,\"consequent\":r.consequent,\n",
+-    "                     \"train_joint_count\":int(r.joint_count), \"train_confidence\":float(r.confidence),\n",
+-    "                     \"train_lift\":float(r.lift), \"test_antecedent_count\":lhs_n,\n",
+-    "                     \"test_joint_count\":joint_n,\"test_support\":joint_n/n if n else None,\n",
+-    "                     \"test_confidence\":conf,\"test_lift\":lift})\n",
+-    "    return pd.DataFrame(rows)\n",
+-    "\n",
+-    "\n",
+-    "def serialize_rules(rules:pd.DataFrame) -> list[dict]:\n",
+-    "    return [{\"antecedent_items\":sorted(r.antecedents),\"consequent_items\":sorted(r.consequents),\n",
+-    "             \"confidence\":float(r.confidence),\"lift\":float(r.lift),\n",
+-    "             \"support\":float(r.support),\"joint_count\":int(r.joint_count)}\n",
+-    "            for _,r in rules.iterrows()]"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-06",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "clean,audit=clean_groceries(raw)\n",
+-    "audit.update({'source':DATA_PROVENANCE,'data_file_sha256':source_sha256})\n",
+-    "print(json.dumps(audit,indent=2))\n",
+-    "display(clean.head(5))\n",
+-    "(ART/'metrics/data_quality_audit.json').write_text(json.dumps(audit,indent=2))\n",
+-    "assert not clean.duplicated(['Member_number','Date','itemDescription']).any()\n",
+-    "assert clean['Date'].notna().all()"
+-   ]
+-  },
+-  {
+-   "cell_type": "markdown",
+-   "id": "original-07",
+-   "metadata": {},
+-   "source": [
+-    "## Stage 3 — Transformation\n",
+-    "\n",
+-    "Turn cleaned purchase lines into **unique-item baskets by member and date**. A basket indicates presence/absence only, not quantity. Chronologically split **whole days** 60%/20%/20% into training, validation and a final untouched test period. Mine itemsets and select thresholds on training/validation; evaluate once on test. Avoid grouping by member alone: that would merge unrelated visits across months."
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-08",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "baskets=build_baskets(clean)\n",
+-    "train,val,test=chronological_split(baskets,train_frac=.6,val_frac=.2)\n",
+-    "counts={'purchase_lines':int(len(raw)),'clean_lines':int(len(clean)),\n",
+-    "        'unique_customers':int(clean.Member_number.nunique()),\n",
+-    "        'distinct_items':int(clean.itemDescription.nunique()),\n",
+-    "        'baskets_total':int(len(baskets)),\n",
+-    "        'baskets_train':int(len(train)),'baskets_validation':int(len(val)),'baskets_test':int(len(test)),\n",
+-    "        'train_end':str(train.Date.max().date()),'validation_end':str(val.Date.max().date()),\n",
+-    "        'test_start':str(test.Date.min().date()),\n",
+-    "        'share_single_item_train':float(train.basket_size.eq(1).mean()),\n",
+-    "        'mean_basket_size_train':float(train.basket_size.mean())}\n",
+-    "print(json.dumps(counts,indent=2))\n",
+-    "assert train.Date.max()<val.Date.min()<test.Date.min()\n",
+-    "(ART/'metrics/dataset_summary.json').write_text(json.dumps(counts,indent=2))\n",
+-    "display(train[['Member_number','Date','basket_size','items']].head(8))"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-09",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "# Training-only descriptive EDA to avoid selecting rules based on test outcomes.\n",
+-    "from collections import Counter\n",
+-    "train_pop=Counter(i for basket in train['items'] for i in basket)\n",
+-    "pop_frame=pd.DataFrame(train_pop.items(),columns=['item','basket_count']).sort_values('basket_count',ascending=False)\n",
+-    "pop_frame['basket_support']=pop_frame.basket_count/len(train)\n",
+-    "pop_frame.to_csv(ART/'metrics/train_item_popularity.csv',index=False)\n",
+-    "fig,axs=plt.subplots(1,2,figsize=(13,5))\n",
+-    "q=pop_frame.head(12).sort_values('basket_count')\n",
+-    "axs[0].barh(q.item,q.basket_support)\n",
+-    "axs[0].set_xlabel('Share of training baskets');axs[0].set_title('Top 12 items by training-basket support')\n",
+-    "axs[1].hist(train.basket_size,bins=range(1,int(train.basket_size.max())+2),edgecolor='white')\n",
+-    "axs[1].set_xlabel('Distinct items per basket');axs[1].set_ylabel('Number of baskets');axs[1].set_title('Training basket size distribution')\n",
+-    "fig.tight_layout();fig.savefig(ART/'figures/training_items_and_basket_sizes.png',dpi=150);plt.show()\n",
+-    "print('Train item prevalence');display(pop_frame.head(12))"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-10",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "# Optional co-occurrence illustration, *training period only* (counts, not lift).\n",
+-    "items_top=pop_frame.head(10)['item'].tolist()\n",
+-    "cooc=np.zeros((len(items_top),len(items_top)),dtype=int)\n",
+-    "for basket in train['items']:\n",
+-    "    present=[i for i,name in enumerate(items_top) if name in basket]\n",
+-    "    for i in present:\n",
+-    "        for j in present:cooc[i,j]+=1\n",
+-    "fig,ax=plt.subplots(figsize=(9,7));im=ax.imshow(cooc,cmap='Blues')\n",
+-    "ax.set_xticks(range(len(items_top)));ax.set_yticks(range(len(items_top)))\n",
+-    "ax.set_xticklabels(items_top,rotation=65,ha='right');ax.set_yticklabels(items_top)\n",
+-    "ax.set_title('Training co-occurrence counts (not association strength)')\n",
+-    "fig.colorbar(im,ax=ax,label='Joint basket count');fig.tight_layout()\n",
+-    "fig.savefig(ART/'figures/train_cooccurrence.png',dpi=150);plt.show()"
+-   ]
+-  },
+-  {
+-   "cell_type": "markdown",
+-   "id": "original-11",
+-   "metadata": {},
+-   "source": [
+-    "## Stage 4 — Data Mining\n",
+-    "\n",
+-    "**Apriori** finds frequent itemsets using the downward-closure property: if an itemset is frequent, all its subsets must also be frequent. Generate directional rules with **support**, **confidence**, **lift**, and **leverage**. Filters include a minimum observed joint count to avoid chasing rare coincidences. We limit itemsets to 3 products and consequents to one item for interpretability.\n",
+-    "\n",
+-    "**Rule selection:** Compare candidate support/confidence thresholds using the validation period only. For a transparent offline recommendation proxy, hide one randomly selected item from each multi-item basket and ask whether that item appears in the top 3 recommendations from the observed remainder. This is **not** evidence about customer purchase sequence, promotional impact, or commercial lift."
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-12",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "POPULAR=item_popularity(train['items'])\n",
+-    "val_examples=hide_one_per_basket(val,seed=SEED)\n",
+-    "test_examples=None  # Deliberately unopened until parameters are frozen\n",
+-    "print('Validation evaluable multi-item baskets:',len(val_examples))\n",
+-    "assert len(val_examples)>0, 'Not enough multi-item validation baskets'\n",
+-    "# Keep candidate generation affordable for Colab; support is proportional to training baskets.\n",
+-    "MIN_SUPPORT_GRID=[.0015,.003,.005]\n",
+-    "MIN_CONF_GRID=[.05,.10,.15]\n",
+-    "MIN_LIFT=1.01\n",
+-    "MIN_JOINT_COUNT=10\n",
+-    "ITEMSET_CACHE={}\n",
+-    "search_rows=[]\n",
+-    "for min_sup in MIN_SUPPORT_GRID:\n",
+-    "    fi=apriori_itemsets(train['items'],min_support=min_sup,max_len=3)\n",
+-    "    ITEMSET_CACHE[min_sup]=fi\n",
+-    "    for min_conf in MIN_CONF_GRID:\n",
+-    "        rules=extract_rules(fi,min_confidence=min_conf,min_lift=MIN_LIFT,min_joint_count=MIN_JOINT_COUNT)\n",
+-    "        rule_only=basket_completion_metrics(val_examples,rules,POPULAR,k=3,fallback=False)\n",
+-    "        hybrid=basket_completion_metrics(val_examples,rules,POPULAR,k=3,fallback=True)\n",
+-    "        search_rows.append({'min_support':min_sup,'min_confidence':min_conf,'n_itemsets':len(fi),\n",
+-    "           'n_rules':len(rules),'val_rule_only_hit_at_3':rule_only['hit_at_k'],\n",
+-    "           'val_hybrid_hit_at_3':hybrid['hit_at_k'],'val_rule_coverage':rule_only['rule_coverage']})\n",
+-    "search=pd.DataFrame(search_rows).sort_values(['val_hybrid_hit_at_3','val_rule_only_hit_at_3','val_rule_coverage','min_support'],ascending=[False,False,False,False]).reset_index(drop=True)\n",
+-    "search.to_csv(ART/'metrics/validation_threshold_search.csv',index=False)\n",
+-    "display(search)\n",
+-    "selection=search.iloc[0]\n",
+-    "MIN_SUP=float(selection.min_support); MIN_CONF=float(selection.min_confidence)\n",
+-    "frequent=ITEMSET_CACHE[MIN_SUP]\n",
+-    "rules=extract_rules(frequent,min_confidence=MIN_CONF,min_lift=MIN_LIFT,min_joint_count=MIN_JOINT_COUNT)\n",
+-    "print('Frozen parameters: min_support',MIN_SUP,'min_confidence',MIN_CONF,'min_lift',MIN_LIFT,\n",
+-    "      'min_joint_count',MIN_JOINT_COUNT,'rules',len(rules))\n",
+-    "assert len(frequent)>0"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-13",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "# Show what was selected *before* opening test period.\n",
+-    "ax=search.sort_values(['min_support','min_confidence']).plot(\n",
+-    "    x='min_support',y='val_hybrid_hit_at_3',kind='scatter',figsize=(7,4),\n",
+-    "    title='Validation hit@3 by Apriori support threshold')\n",
+-    "ax.set_xlabel('Minimum training support');ax.set_ylabel('Validation hybrid hit@3')\n",
+-    "plt.tight_layout();plt.savefig(ART/'figures/validation_thresholds.png',dpi=150);plt.show()\n",
+-    "frequent_export=frequent.drop(columns='itemset')\n",
+-    "frequent_export.to_csv(ART/'metrics/frequent_itemsets.csv',index=False)\n",
+-    "rule_export=rules.drop(columns=['antecedents','consequents'])\n",
+-    "rule_export.to_csv(ART/'metrics/association_rules.csv',index=False)\n",
+-    "print('Top discovered training rules (directional)')\n",
+-    "display(rule_export.head(15))"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-14",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "# Two complementary views: ranking of lift and confidence/support tradeoffs.\n",
+-    "fig,axs=plt.subplots(1,2,figsize=(13,5))\n",
+-    "if len(rules):\n",
+-    "    top=rules.head(12).copy()\n",
+-    "    top['description']=top['antecedent']+' → '+top['consequent']\n",
+-    "    axs[0].barh(top.description.iloc[::-1],top.lift.iloc[::-1])\n",
+-    "    axs[1].scatter(rules.support,rules.confidence,c=rules.lift,s=35,alpha=.75,cmap='viridis')\n",
+-    "else:\n",
+-    "    axs[0].text(.1,.5,'No rules passed the selected filters',transform=axs[0].transAxes)\n",
+-    "    axs[1].text(.1,.5,'No rules passed the selected filters',transform=axs[1].transAxes)\n",
+-    "axs[0].set_title('Top training rules by lift');axs[0].set_xlabel('Lift')\n",
+-    "axs[1].set_title('Support versus confidence (color: lift)')\n",
+-    "axs[1].set_xlabel('Support');axs[1].set_ylabel('Confidence')\n",
+-    "fig.tight_layout();fig.savefig(ART/'figures/rule_strength.png',dpi=150);plt.show()"
+-   ]
+-  },
+-  {
+-   "cell_type": "markdown",
+-   "id": "original-15",
+-   "metadata": {},
+-   "source": [
+-    "## Stage 5 — Interpretation, Evaluation and Knowledge Presentation\n",
+-    "\n",
+-    "Freeze the selected itemsets, rules and popularity prior **before** evaluating the final chronologically held-out period. Compare three policies: popularity baseline, rules without fallback, and rules with popularity fallback. Report coverage and the number of eligible multi-item test baskets. Investigate temporal change in support/confidence/lift for the top rules.\n",
+-    "\n",
+-    "**Interpretation warning:** The hidden item comes from the *same basket* (in no known chronological order). Results measure offline pattern completion, not fraud/churn prediction, future behavior, causality, or revenue impact. A deployment must use real point-of-sale sessions and a controlled A/B test."
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-16",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "test_examples=hide_one_per_basket(test,seed=SEED+1)\n",
+-    "assert test_examples, 'No eligible test baskets'\n",
+-    "rule_only=basket_completion_metrics(test_examples,rules,POPULAR,k=3,fallback=False)\n",
+-    "hybrid=basket_completion_metrics(test_examples,rules,POPULAR,k=3,fallback=True)\n",
+-    "baseline=basket_completion_metrics(test_examples,[],POPULAR,k=3,fallback=True)\n",
+-    "val_base=basket_completion_metrics(val_examples,[],POPULAR,k=3,fallback=True)\n",
+-    "print('FROZEN TEST EVALUATION — do not retune based on these results')\n",
+-    "comparison=pd.DataFrame([\n",
+-    "  {'policy':'Popularity top-3 baseline',**baseline},\n",
+-    "  {'policy':'Apriori rules only',**rule_only},\n",
+-    "  {'policy':'Apriori rules + popularity fallback',**hybrid}])\n",
+-    "display(comparison)\n",
+-    "comparison.to_csv(ART/'metrics/test_policy_comparison.csv',index=False)\n",
+-    "fig,ax=plt.subplots(figsize=(9,4))\n",
+-    "ax.barh(comparison.policy,comparison.hit_at_k)\n",
+-    "ax.set_xlim(0,1);ax.set_xlabel('Held-out basket-completion hit@3')\n",
+-    "ax.set_title('Frozen rule policy versus popularity baseline (test period)')\n",
+-    "fig.tight_layout();fig.savefig(ART/'figures/holdout_policy_comparison.png',dpi=150);plt.show()"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-17",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "stability=holdout_rule_stability(rules,test,top_n=20)\n",
+-    "stability.to_csv(ART/'metrics/holdout_rule_stability.csv',index=False)\n",
+-    "print('Temporal stability of leading rules, descriptive only')\n",
+-    "display(stability.head(12))\n",
+-    "if len(stability):\n",
+-    "    v=stability.head(12).copy();v['label']=v.antecedent+' → '+v.consequent\n",
+-    "    fig,ax=plt.subplots(figsize=(10,5));ix=np.arange(len(v))\n",
+-    "    ax.barh(ix-.2,v.train_confidence,height=.38,label='Train')\n",
+-    "    ax.barh(ix+.2,v.test_confidence.fillna(0),height=.38,label='Test')\n",
+-    "    ax.set_yticks(ix);ax.set_yticklabels(v.label);ax.set_xlabel('Rule confidence')\n",
+-    "    ax.set_title('Selected rule confidence: train versus later test period')\n",
+-    "    ax.legend();fig.tight_layout();fig.savefig(ART/'figures/temporal_rule_stability.png',dpi=150);plt.show()"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-18",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "summary={\n",
+-    "  'project':'KDD Grocery Market Basket Analysis',\n",
+-    "  'dataset':'Kaggle heeraldedhia/groceries-dataset',\n",
+-    "  'source':DATA_PROVENANCE,'source_sha256':source_sha256,\n",
+-    "  'generated_utc':datetime.now(timezone.utc).isoformat(),\n",
+-    "  'dataset_counts':counts,'data_quality':audit,\n",
+-    "  'frozen_thresholds':{'min_support':MIN_SUP,'min_confidence':MIN_CONF,\n",
+-    "        'min_lift':MIN_LIFT,'min_joint_count':MIN_JOINT_COUNT,'max_itemset_length':3},\n",
+-    "  'train_n_itemsets':int(len(frequent)),'train_n_rules':int(len(rules)),\n",
+-    "  'validation_rule_only_hit_at_3':float(selection.val_rule_only_hit_at_3),\n",
+-    "  'validation_hybrid_hit_at_3':float(selection.val_hybrid_hit_at_3),\n",
+-    "  'validation_popularity_hit_at_3':float(val_base['hit_at_k']),\n",
+-    "  'heldout_policy_metrics':{r.policy:{'n_evaluable_baskets':int(r.n_evaluable_baskets),\n",
+-    "                        'hit_at_3':float(r.hit_at_k),'rule_coverage':float(r.rule_coverage)}\n",
+-    "                            for _,r in comparison.iterrows()},\n",
+-    "  'limitations':['No receipt IDs: member+date is a proxy for a basket',\n",
+-    "     'Repeats represent presence, not quantities or spend',\n",
+-    "     'No within-basket timestamps or purchase sequence',\n",
+-    "     'Test-period offline basket-completion is not an online retail A/B test',\n",
+-    "     'Observed co-occurrence does not establish causal uplift',\n",
+-    "     'Future distribution changes may reduce stability']}\n",
+-    "(ART/'metrics/summary.json').write_text(json.dumps(summary,indent=2,allow_nan=False))\n",
+-    "print(json.dumps(summary['heldout_policy_metrics'],indent=2))"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-19",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "# Save portable JSON rule model and train-popularity prior.\n",
+-    "bundle={'project':'KDD Grocery Market Basket Analysis','dataset':'Kaggle heeraldedhia/groceries-dataset',\n",
+-    "        'generated_utc':summary['generated_utc'], 'thresholds':summary['frozen_thresholds'],\n",
+-    "        'items':sorted(train_pop),'popular_items':POPULAR,'rules':serialize_rules(rules),\n",
+-    "        'note':'Offline basket-completion model. Not production-ready. Do not infer causal lift.'}\n",
+-    "(ART/'models/kdd_rule_bundle.json').write_text(json.dumps(bundle,indent=2))\n",
+-    "example=next((items for items in val['items'] if len(items)>=2),None)\n",
+-    "if example:\n",
+-    "    observed=[sorted(example)[0]]\n",
+-    "    print('Sample observed basket:',observed)\n",
+-    "    print('Suggested complements:',recommend(observed,bundle['rules'],bundle['popular_items'],k=3))\n",
+-    "print('Serialized',len(bundle['rules']),'rules')"
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-20",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "lines=['# KDD — Verified execution result summary','',\n",
+-    "       f\"Data source: {DATA_PROVENANCE}\",\n",
+-    "       f\"Purchase lines: {counts['purchase_lines']:,}\",\n",
+-    "       f\"Reconstructed baskets: {counts['baskets_total']:,}\",\n",
+-    "       f\"Train/validation/test: {counts['baskets_train']:,}/{counts['baskets_validation']:,}/{counts['baskets_test']:,}\",\n",
+-    "       f\"Selected support/confidence: {MIN_SUP:.4f}/{MIN_CONF:.3f}\",\n",
+-    "       f\"Number of mined frequent itemsets: {len(frequent):,}\",\n",
+-    "       f\"Number of directional rules: {len(rules):,}\",\n",
+-    "       f\"Test evaluable multi-item baskets: {len(test_examples):,}\",'',\n",
+-    "       '## Frozen held-out basket-completion metrics','']\n",
+-    "for _,r in comparison.iterrows():\n",
+-    "    lines.append(f\"- {r.policy}: hit@3={r.hit_at_k:.4f}; rule coverage={r.rule_coverage:.4f}\")\n",
+-    "lines += ['', 'These are offline within-basket tests; not observed recommendation click-through, purchase uplift, or revenue.',\n",
+-    "          'KDD stages: Selection, Preprocessing, Transformation, Data Mining, Interpretation/Evaluation.']\n",
+-    "(ART/'metrics/results_summary.md').write_text('\\n'.join(lines)+'\\n')\n",
+-    "print('\\n'.join(lines))"
+-   ]
+-  },
+-  {
+-   "cell_type": "markdown",
+-   "id": "original-21",
+-   "metadata": {},
+-   "source": [
+-    "### Recommendations and limitations\n",
+-    "\n",
+-    "- **Prioritize defensible associations:** rank with minimum joint counts and inspect validation stability; avoid quoting lift alone.\n",
+-    "- **Test merchandising hypotheses, not causal conclusions:** propose bundles or store-placement tests only after a randomized controlled trial establishes incremental value.\n",
+-    "- **Measure real operating constraints:** session coverage, top-N hit-rate, recommendation acceptance, margin, inventory, and opt-outs. Basket-completion is not proof of incremental purchases.\n",
+-    "- **Respect temporal drift:** retrain or reevaluate as inventory, seasonality, and customer habits change.\n",
+-    "- **Communicate uncertainty:** same-day grouping may merge trips; repeated purchase rows do not give valid quantities; baskets may be highly short and rule coverage limited.\n",
+-    "\n",
+-    "See `reports/KDD_Report.md`, `reports/Medium_Article_Draft.md` and `reviews/` for detailed methodology, critique questions, and evidence logs."
+-   ]
+-  },
+-  {
+-   "cell_type": "markdown",
+-   "id": "original-22",
+-   "metadata": {},
+-   "source": [
+-    "## Final manual verification\n",
+-    "\n",
+-    "- [ ] Confirm the downloaded dataset matches Kaggle Groceries (original ~38,765 purchase rows, 3 columns; check version and SHA).\n",
+-    "- [ ] Verify member+date proxy basket and quantify 1-item baskets and duplicate lines.\n",
+-    "- [ ] Confirm chronological partitions are disjoint and parameter tuning used validation, not test.\n",
+-    "- [ ] Review actual mined rules, minimum counts, and surprising/support-limited results.\n",
+-    "- [ ] Inspect held-out hit@3 against popularity baseline and coverage **without further test-set tuning**.\n",
+-    "- [ ] Inspect top-rule stability; do not claim revenue lift or genuine sequential recommendation results.\n",
+-    "- [ ] Ensure report and Medium draft use this run's actual `summary.json` and figures.\n",
+-    "- [ ] Conduct two genuine GPT-5 or Claude critiques per KDD stage; preserve real transcripts and implemented revisions."
+-   ]
+-  },
+-  {
+-   "cell_type": "code",
+-   "execution_count": null,
+-   "id": "original-23",
+-   "metadata": {},
+-   "outputs": [],
+-   "source": [
+-    "# Generate a ZIP of real artifacts in the current notebook runtime.\n",
+-    "# For Colab, download this after confirming metrics and figures above.\n",
+-    "archive=shutil.make_archive('KDD_generated_artifacts','zip',root_dir=ART)\n",
+-    "print('Generated:',archive)\n",
+-    "print('In Colab Files sidebar, right-click the ZIP and choose Download.')\n",
+-    "# Optional separate download code cell:\n",
+-    "# from google.colab import files\n",
+-    "# files.download('KDD_generated_artifacts.zip')"
+-   ]
+-  }
+- ],
+- "metadata": {
+-  "colab": {
+-   "name": "01_KDD_Groceries_Market_Basket.ipynb",
+-   "provenance": []
+-  },
+-  "kernelspec": {
+-   "display_name": "Python 3",
+-   "language": "python",
+-   "name": "python3"
+-  },
+-  "language_info": {
+-   "name": "python"
+-  }
+- },
+- "nbformat": 4,
+- "nbformat_minor": 5
+-}
++{
++ "cells": [
++  {
++   "cell_type": "markdown",
++   "id": "original-00",
++   "metadata": {},
++   "source": [
++    "# KDD Project — Discovering Grocery Purchasing Associations\n",
++    "\n",
++    "**Graduate-level data mining | Knowledge Discovery in Databases (KDD) | Dataset: [Kaggle Groceries (Heeral Dedhia)](https://www.kaggle.com/datasets/heeraldedhia/groceries-dataset)**\n",
++    "\n",
++    "**Research question:** Which items occur together more often than expected, and can association rules assist with a constrained *offline basket-completion* task?\n",
++    "\n",
++    "The five KDD stages are **(1) Selection, (2) Preprocessing, (3) Transformation, (4) Data Mining, (5) Interpretation/Evaluation**. The five stages are iterative. Association is **not** causal evidence. The raw data has no receipt ID, item quantities, revenue, product prices, promotion exposure or verified within-basket sequence.\n",
++    "\n",
++    "**Honesty:** Results below are real only if this notebook runs against the original dataset. The offline hold-one-item-out test does not demonstrate actual recommendation effectiveness or incremental revenue."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-01",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "import os, sys, json, hashlib, zipfile, shutil, subprocess\n",
++    "from datetime import datetime, timezone\n",
++    "from pathlib import Path\n",
++    "import numpy as np\n",
++    "import pandas as pd\n",
++    "import matplotlib.pyplot as plt\n",
++    "from IPython.display import display\n",
++    "SEED=42\n",
++    "np.random.seed(SEED)\n",
++    "ART=Path(os.getenv('KDD_ARTIFACT_DIR','artifacts'))\n",
++    "for d in ['figures','metrics','models']:(ART/d).mkdir(parents=True,exist_ok=True)\n",
++    "print('Python',sys.version.split()[0],'pandas',pd.__version__)\n",
++    "print('Artifacts directory',ART.resolve())\n",
++    "from importlib.metadata import version\n",
++    "RUNTIME={name:version(name) for name in ['numpy','pandas','matplotlib','scipy']}\n",
++    "RUNTIME['python']=sys.version.split()[0]\n",
++    "(ART/'metrics/runtime_versions.json').write_text(json.dumps(RUNTIME,indent=2),encoding='utf-8')\n"
++   ]
++  },
++  {
++   "cell_type": "markdown",
++   "id": "original-02",
++   "metadata": {},
++   "source": [
++    "## Stage 1 — Selection\n",
++    "\n",
++    "**1. Define the objective:** Discover recurrent product combinations and evaluate whether rule-based rankings outperform simple popularity recommendations. Success is defined **before** opening the holdout period: compare hit@3 on a validation basket-completion task, report rule coverage, and require concrete support counts. Real promotion ROI is not measurable in these data.\n",
++    "\n",
++    "**2. Select the data:** The Kaggle dataset consists of purchase-line records with `Member_number`, `Date` (day-month-year), and `itemDescription`. One line is **not** necessarily a receipt. We reconstruct a proxy basket per `(Member_number, Date)`; separate visits on the same day cannot be disentangled. The same member may legitimately appear across many dates.\n",
++    "\n",
++    "**3. Collect provenance:** Use Kaggle directly when possible. Optional fallback is a public copy with matching schema; validate row counts against the data card before interpreting results. No private customer data are included in the project files.\n",
++    "\n",
++    "Review V3: original uploaded test results are exposed. Replays retain the source, proxy basket unit, date split, grids, scoring formula and one-item masking policy. Equality with popularity is a negative improvement finding, not evidence of online effectiveness. Source hashes and local runtime are recorded; changed versions must be labelled explicitly."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-03",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "DATA_FILE=Path(os.getenv('KDD_DATA_PATH','data/raw/Groceries_dataset.csv'))\n",
++    "DATA_FILE.parent.mkdir(parents=True,exist_ok=True)\n",
++    "DATA_PROVENANCE='local path (verify provenance manually)'\n",
++    "if not DATA_FILE.exists():\n",
++    "    try:\n",
++    "        try: import kagglehub\n",
++    "        except ImportError:\n",
++    "            subprocess.check_call([sys.executable,'-m','pip','install','-q','kagglehub'])\n",
++    "            import kagglehub\n",
++    "        location=Path(kagglehub.dataset_download('heeraldedhia/groceries-dataset'))\n",
++    "        matches=sorted(location.rglob('*.csv'))\n",
++    "        matches=[p for p in matches if {'Member_number','Date','itemDescription'}.issubset(pd.read_csv(p,nrows=0).columns)]\n",
++    "        if not matches: raise FileNotFoundError('No CSV with the expected schema in Kaggle download')\n",
++    "        shutil.copy2(matches[0],DATA_FILE)\n",
++    "        DATA_PROVENANCE='Kaggle heeraldedhia/groceries-dataset'\n",
++    "    except Exception as kaggle_error:\n",
++    "        print('Kaggle download unavailable:',str(kaggle_error)[:220])\n",
++    "        from urllib.request import urlretrieve\n",
++    "        mirror='https://gist.githubusercontent.com/ahbanavi/0b1f62713bdf8bd32da0e17ae07e0fad/raw/3974126661c5d25505ead0b23dee70eee2a4f83a/Groceries_dataset.csv'\n",
++    "        try:\n",
++    "            urlretrieve(mirror,DATA_FILE)\n",
++    "            DATA_PROVENANCE='public GitHub gist mirror; Kaggle dataset source'\n",
++    "        except Exception as e:\n",
++    "            raise RuntimeError('Could not fetch public data. Manually upload Groceries_dataset.csv and set KDD_DATA_PATH to it.') from e\n",
++    "raw=pd.read_csv(DATA_FILE,dtype={'Member_number':'string'})\n",
++    "assert {'Member_number','Date','itemDescription'}.issubset(raw.columns)\n",
++    "assert len(raw)>=100, 'Dataset unexpectedly small: verify data source'\n",
++    "source_sha256=hashlib.sha256(DATA_FILE.read_bytes()).hexdigest()\n",
++    "print('Source:', DATA_PROVENANCE, 'file:',DATA_FILE,'SHA256:',source_sha256)\n",
++    "print('Raw purchase lines:',len(raw),'columns:',list(raw.columns))\n",
++    "display(raw.head(5))\n",
++    "EXPECTED_SOURCE_SHA256='009a65ac0b8d8679b2a3fbc6c491aea307a42ad928f348c5add75e899c9c54fd'\n",
++    "if set(raw.columns)!={'Member_number','Date','itemDescription'} or len(raw)!=38765:\n",
++    "    raise ValueError('Unexpected original Groceries dimensions/schema; audit source version')\n",
++    "if source_sha256 != EXPECTED_SOURCE_SHA256:\n",
++    "    raise ValueError('Input differs from the preserved Kaggle snapshot; verify changed version explicitly')\n",
++    "acquisition_file=DATA_FILE.parent/'acquisition.json'\n",
++    "if acquisition_file.exists():\n",
++    "    acquisition=json.loads(acquisition_file.read_text(encoding='utf-8'))\n",
++    "    if acquisition.get('sha256')==source_sha256:DATA_PROVENANCE=acquisition['method']+'; '+acquisition['url']\n",
++    "source_record={'source':'heeraldedhia/groceries-dataset','method':DATA_PROVENANCE,\n",
++    " 'file':str(DATA_FILE),'sha256':source_sha256,'rows':len(raw),'columns':list(raw.columns),\n",
++    " 'matches_preserved_original':source_sha256==EXPECTED_SOURCE_SHA256}\n",
++    "(ART/'metrics/source_identity.json').write_text(json.dumps(source_record,indent=2),encoding='utf-8')\n",
++    "\n",
++    "STUDY_PROTOCOL={'unit':'unique item presence per Member_number and calendar Date; proxy receipt',\n",
++    " 'date_partition_fractions':[.6,.2,.2],'max_itemset_length':3,\n",
++    " 'support_grid':[.0015,.003,.005],'confidence_grid':[.05,.10,.15],\n",
++    " 'minimum_lift':1.01,'minimum_joint_count':10,'k':3,'validation_mask_seed':42,'test_mask_seed':43,\n",
++    " 'ranking':'confidence * log1p(lift) * sqrt(training joint count); alphabetical product tie break',\n",
++    " 'selection':'validation hybrid hit@3, rules-only hit@3, coverage, then stronger support; preserve confidence grid order on ties',\n",
++    " 'comparison':'Popularity only, rules only, and identical rules plus training popularity fallback',\n",
++    " 'decision':'No demonstrated offline improvement if hybrid does not beat popularity; no online/causal benefit inferred',\n",
++    " 'test_status':'Uploaded original test metrics already exposed; later runs are fixed-protocol replays, not independent confirmations'}\n",
++    "(ART/'metrics/study_protocol.json').write_text(json.dumps(STUDY_PROTOCOL,indent=2),encoding='utf-8')\n"
++   ]
++  },
++  {
++   "cell_type": "markdown",
++   "id": "original-04",
++   "metadata": {},
++   "source": [
++    "## Stage 2 — Preprocessing\n",
++    "\n",
++    "Audit missing, malformed dates, item names, and repeated `(member,date,item)` purchase lines. Duplicates may represent **quantity**, not invalid transactions; basket-presence analysis collapses repeats without interpreting amounts. Standardize item text with lowercase/trim; never discard a rare item just because it appears unusual."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-05",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "\"\"\"Transparent, deterministic basket construction, Apriori and rule-based assessment.\n",
++    "\n",
++    "All measurements are transaction-level. A basket is member_id + date, a proxy\n",
++    "for an actual receipt (no receipt identifier exists in the source dataset).\n",
++    "\"\"\"\n",
++    "from __future__ import annotations\n",
++    "\n",
++    "from collections import Counter, defaultdict\n",
++    "from itertools import combinations\n",
++    "from math import ceil, log1p, sqrt\n",
++    "from typing import Iterable\n",
++    "import numpy as np\n",
++    "import pandas as pd\n",
++    "\n",
++    "REQUIRED = {\"Member_number\", \"Date\", \"itemDescription\"}\n",
++    "\n",
++    "\n",
++    "def clean_groceries(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:\n",
++    "    \"\"\"Clean member/date/item records without interpreting repeated lines as bad data.\"\"\"\n",
++    "    missing = REQUIRED - set(raw.columns)\n",
++    "    if missing:\n",
++    "        raise ValueError(f\"Required columns absent: {sorted(missing)}\")\n",
++    "    df = raw[list(sorted(REQUIRED))].copy()\n",
++    "    n_rows = len(df)\n",
++    "    null_by_col = {c: int(df[c].isna().sum()) for c in sorted(REQUIRED)}\n",
++    "    df[\"Member_number\"] = df[\"Member_number\"].astype(\"string\").str.strip()\n",
++    "    df[\"itemDescription\"] = df[\"itemDescription\"].astype(\"string\").str.strip().str.lower()\n",
++    "    df[\"Date\"] = pd.to_datetime(df[\"Date\"], format=\"%d-%m-%Y\", errors=\"coerce\")\n",
++    "    invalid = df[\"Member_number\"].isna() | df[\"Member_number\"].eq(\"\") | df[\"itemDescription\"].isna() | df[\"itemDescription\"].eq(\"\") | df[\"Date\"].isna()\n",
++    "    bad = int(invalid.sum())\n",
++    "    df = df.loc[~invalid].copy()\n",
++    "    repeat_rows = int(df.duplicated([\"Member_number\", \"Date\", \"itemDescription\"]).sum())\n",
++    "    df = df.drop_duplicates([\"Member_number\", \"Date\", \"itemDescription\"])\n",
++    "    assert df.notna().all().all()\n",
++    "    audit = {\"raw_purchase_lines\": n_rows, \"null_by_column\": null_by_col,\n",
++    "             \"invalid_rows_excluded\": bad, \"duplicate_member_date_item_lines\": repeat_rows,\n",
++    "             \"unique_members\": int(df[\"Member_number\"].nunique()),\n",
++    "             \"unique_items\": int(df[\"itemDescription\"].nunique()),\n",
++    "             \"clean_unique_member_date_item_lines\": len(df),\n",
++    "             \"date_min\": df[\"Date\"].min().date().isoformat() if len(df) else None,\n",
++    "             \"date_max\": df[\"Date\"].max().date().isoformat() if len(df) else None}\n",
++    "    return df, audit\n",
++    "\n",
++    "\n",
++    "def build_baskets(clean: pd.DataFrame) -> pd.DataFrame:\n",
++    "    if not set(REQUIRED).issubset(clean.columns):\n",
++    "        raise ValueError(\"Expected cleaned grocery records\")\n",
++    "    baskets = (clean.groupby([\"Member_number\", \"Date\"], sort=True, observed=True)[\"itemDescription\"]\n",
++    "               .agg(lambda s: tuple(sorted(set(s.dropna()))))\n",
++    "               .reset_index(name=\"items\"))\n",
++    "    if baskets.empty:\n",
++    "        raise ValueError(\"No baskets after cleaning\")\n",
++    "    if baskets[\"items\"].map(len).min() < 1:\n",
++    "        raise ValueError(\"Empty basket found\")\n",
++    "    baskets[\"basket_size\"] = baskets[\"items\"].map(len)\n",
++    "    return baskets\n",
++    "\n",
++    "\n",
++    "def chronological_split(baskets: pd.DataFrame, train_frac: float = .6, val_frac: float = .2):\n",
++    "    \"\"\"Split by unique *dates*, no day shared across partitions.\"\"\"\n",
++    "    if train_frac <= 0 or val_frac <= 0 or train_frac + val_frac >= 1:\n",
++    "        raise ValueError(\"Invalid fractions\")\n",
++    "    ds = sorted(pd.to_datetime(baskets[\"Date\"].unique()))\n",
++    "    if len(ds) < 6:\n",
++    "        raise ValueError(\"Need at least six distinct dates\")\n",
++    "    n1, n2 = max(1, int(len(ds)*train_frac)), max(1,int(len(ds)*val_frac))\n",
++    "    train_end = ds[n1 - 1]\n",
++    "    val_end = ds[n1+n2 - 1]\n",
++    "    tr = baskets.loc[baskets.Date <= train_end].copy().reset_index(drop=True)\n",
++    "    va = baskets.loc[(baskets.Date > train_end) & (baskets.Date <= val_end)].copy().reset_index(drop=True)\n",
++    "    te = baskets.loc[baskets.Date > val_end].copy().reset_index(drop=True)\n",
++    "    if min(map(len, (tr, va, te))) == 0:\n",
++    "        raise ValueError(\"Empty partition; revise fractions\")\n",
++    "    assert tr.Date.max() < va.Date.min() and va.Date.max() < te.Date.min()\n",
++    "    return tr, va, te\n",
++    "\n",
++    "\n",
++    "def apriori_itemsets(transactions: Iterable[Iterable[str]], min_support: float = .003,\n",
++    "                     max_len: int = 3) -> pd.DataFrame:\n",
++    "    \"\"\"Vertical TID-set Apriori; count each item no more than once per basket.\"\"\"\n",
++    "    if not 0 < min_support <= 1 or max_len < 1:\n",
++    "        raise ValueError(\"Invalid support or max_len\")\n",
++    "    baskets = [frozenset(t) for t in transactions]\n",
++    "    n = len(baskets)\n",
++    "    if not n:\n",
++    "        raise ValueError(\"No transactions\")\n",
++    "    required = max(2, ceil(min_support*n - 1e-12))\n",
++    "    tids = defaultdict(set)\n",
++    "    for i, basket in enumerate(baskets):\n",
++    "        for item in basket:\n",
++    "            tids[str(item)].add(i)\n",
++    "    counts = {}\n",
++    "    prev = set()\n",
++    "    for item, ids in tids.items():\n",
++    "        if len(ids) >= required:\n",
++    "            key = (item,)\n",
++    "            counts[key] = len(ids)\n",
++    "            prev.add(key)\n",
++    "    for k in range(2, max_len+1):\n",
++    "        prev_sorted = sorted(prev)\n",
++    "        candidates = set()\n",
++    "        for i, left in enumerate(prev_sorted):\n",
++    "            for right in prev_sorted[i+1:]:\n",
++    "                combo = tuple(sorted(set(left)|set(right)))\n",
++    "                if len(combo) != k:\n",
++    "                    continue\n",
++    "                if all(tuple(x) in prev for x in combinations(combo, k-1)):\n",
++    "                    candidates.add(combo)\n",
++    "        next_level = set()\n",
++    "        for combo in sorted(candidates):\n",
++    "            first = min(combo, key=lambda x:len(tids[x]))\n",
++    "            ids = tids[first].copy()\n",
++    "            for item in combo:\n",
++    "                if item != first:\n",
++    "                    ids.intersection_update(tids[item])\n",
++    "                if len(ids) < required:\n",
++    "                    break\n",
++    "            if len(ids) >= required:\n",
++    "                counts[combo] = len(ids)\n",
++    "                next_level.add(combo)\n",
++    "        prev = next_level\n",
++    "        if not prev:\n",
++    "            break\n",
++    "    rows = [{\"itemset\":frozenset(k),\"itemset_str\":\" | \".join(k), \"n_items\":len(k),\n",
++    "             \"count\":v,\"support\":v/n} for k,v in counts.items()]\n",
++    "    return (pd.DataFrame(rows, columns=[\"itemset\",\"itemset_str\",\"n_items\",\"count\",\"support\"])\n",
++    "            .sort_values([\"n_items\",\"support\",\"itemset_str\"],ascending=[True,False,True]).reset_index(drop=True))\n",
++    "\n",
++    "\n",
++    "def extract_rules(itemsets: pd.DataFrame, min_confidence: float = .08, min_lift:float = 1.01,\n",
++    "                  min_joint_count: int = 10) -> pd.DataFrame:\n",
++    "    \"\"\"Directional single-consequent rules with empirical support/confidence/lift.\"\"\"\n",
++    "    if not 0 < min_confidence <= 1 or min_lift < 0 or min_joint_count < 1:\n",
++    "        raise ValueError(\"Invalid rule criteria\")\n",
++    "    lookup = {frozenset(row.itemset): (int(row[\"count\"]), float(row.support))\n",
++    "              for _,row in itemsets.iterrows()}\n",
++    "    rows = []\n",
++    "    for itemset, (joint_count, joint_sup) in lookup.items():\n",
++    "        if len(itemset) < 2 or joint_count < min_joint_count:\n",
++    "            continue\n",
++    "        for consequent in sorted(itemset):\n",
++    "            antecedent = itemset-{consequent}\n",
++    "            if antecedent not in lookup or frozenset([consequent]) not in lookup:\n",
++    "                continue\n",
++    "            antecedent_count, ante_sup = lookup[antecedent]\n",
++    "            consequent_sup = lookup[frozenset([consequent])][1]\n",
++    "            confidence = joint_count / antecedent_count\n",
++    "            lift = confidence / consequent_sup\n",
++    "            if confidence < min_confidence or lift < min_lift:\n",
++    "                continue\n",
++    "            rows.append({\"antecedents\":frozenset(antecedent), \"consequents\":frozenset([consequent]),\n",
++    "                         \"antecedent\":\" | \".join(sorted(antecedent)), \"consequent\":consequent,\n",
++    "                         \"antecedent_count\":antecedent_count,\"joint_count\":joint_count,\n",
++    "                         \"support\":joint_sup,\"confidence\":confidence,\"lift\":lift,\n",
++    "                         \"leverage\":joint_sup - ante_sup*consequent_sup,\n",
++    "                         \"antecedent_support\":ante_sup,\"consequent_support\":consequent_sup})\n",
++    "    columns=[\"antecedents\",\"consequents\",\"antecedent\",\"consequent\",\"antecedent_count\",\n",
++    "             \"joint_count\",\"support\",\"confidence\",\"lift\",\"leverage\",\"antecedent_support\",\"consequent_support\"]\n",
++    "    return (pd.DataFrame(rows,columns=columns)\n",
++    "            .sort_values([\"lift\",\"joint_count\",\"antecedent\",\"consequent\"],ascending=[False,False,True,True])\n",
++    "            .reset_index(drop=True))\n",
++    "\n",
++    "\n",
++    "def item_popularity(transactions) -> list[str]:\n",
++    "    counts=Counter(item for t in transactions for item in set(t))\n",
++    "    return [name for name,_ in sorted(counts.items(),key=lambda x:(-x[1], x[0]))]\n",
++    "\n",
++    "\n",
++    "def hide_one_per_basket(baskets:pd.DataFrame, seed:int=42) -> list[tuple[frozenset, str]]:\n",
++    "    \"\"\"Deterministic offline task: hide one product in every multi-item basket.\"\"\"\n",
++    "    rng=np.random.default_rng(seed)\n",
++    "    observations=[]\n",
++    "    for items in baskets[\"items\"]:\n",
++    "        items=sorted(set(items))\n",
++    "        if len(items)<2:\n",
++    "            continue\n",
++    "        hidden = items[int(rng.integers(len(items)))]\n",
++    "        observations.append((frozenset(items)-{hidden},hidden))\n",
++    "    return observations\n",
++    "\n",
++    "\n",
++    "def recommend(observed: Iterable[str], rules: pd.DataFrame | list[dict], popular: list[str],\n",
++    "              k:int=3, fallback:bool=True) -> list[str]:\n",
++    "    seen=frozenset(observed)\n",
++    "    candidates={}\n",
++    "    records=rules.to_dict(\"records\") if isinstance(rules,pd.DataFrame) else rules\n",
++    "    for rule in records:\n",
++    "        lhs = frozenset(rule.get(\"antecedents\",rule.get(\"antecedent_items\",[])))\n",
++    "        rhs = next(iter(rule.get(\"consequents\",rule.get(\"consequent_items\",[]))),None)\n",
++    "        if not lhs or not lhs.issubset(seen) or rhs is None or rhs in seen:\n",
++    "            continue\n",
++    "        score=float(rule[\"confidence\"])*log1p(float(rule[\"lift\"]))*sqrt(float(rule[\"joint_count\"]))\n",
++    "        candidates[rhs]=max(candidates.get(rhs,0),score)\n",
++    "    result = [x for x,_ in sorted(candidates.items(),key=lambda x:(-x[1],x[0]))][:k]\n",
++    "    if fallback and len(result)<k:\n",
++    "        result.extend([x for x in popular if x not in seen and x not in result][:k-len(result)])\n",
++    "    return result\n",
++    "\n",
++    "\n",
++    "def basket_completion_metrics(examples:list[tuple[frozenset,str]], rules, popular:list[str],\n",
++    "                              k:int=3, fallback:bool=True) -> dict:\n",
++    "    if not examples:\n",
++    "        return {\"n_evaluable_baskets\":0,\"hit_at_k\":None,\"rule_coverage\":None,\"k\":k}\n",
++    "    matches=0; covered=0\n",
++    "    for observed,hidden in examples:\n",
++    "        rule_recs=recommend(observed,rules,popular,k=k,fallback=False)\n",
++    "        covered+=bool(rule_recs)\n",
++    "        pred=recommend(observed,rules,popular,k=k,fallback=fallback)\n",
++    "        matches+=hidden in pred\n",
++    "    return {\"n_evaluable_baskets\":len(examples), \"hit_at_k\":matches/len(examples),\n",
++    "            \"rule_coverage\":covered/len(examples),\"k\":k}\n",
++    "\n",
++    "\n",
++    "def holdout_rule_stability(rules:pd.DataFrame, test_baskets:pd.DataFrame,top_n=20):\n",
++    "    \"\"\"Entire-basket support/confidence on held-out period; *not* intervention effect.\"\"\"\n",
++    "    rows=[]\n",
++    "    items=[frozenset(b) for b in test_baskets[\"items\"]]\n",
++    "    n=len(items)\n",
++    "    for _,r in rules.head(top_n).iterrows():\n",
++    "        lhs=frozenset(r.antecedents); rhs=frozenset(r.consequents)\n",
++    "        lhs_n=sum(lhs.issubset(b) for b in items)\n",
++    "        joint_n=sum((lhs|rhs).issubset(b) for b in items)\n",
++    "        rhs_n=sum(rhs.issubset(b) for b in items)\n",
++    "        conf=joint_n/lhs_n if lhs_n else None\n",
++    "        lift=conf/(rhs_n/n) if (conf is not None and rhs_n) else None\n",
++    "        rows.append({\"antecedent\":r.antecedent,\"consequent\":r.consequent,\n",
++    "                     \"train_joint_count\":int(r.joint_count), \"train_confidence\":float(r.confidence),\n",
++    "                     \"train_lift\":float(r.lift), \"test_antecedent_count\":lhs_n,\n",
++    "                     \"test_joint_count\":joint_n,\"test_support\":joint_n/n if n else None,\n",
++    "                     \"test_confidence\":conf,\"test_lift\":lift})\n",
++    "    return pd.DataFrame(rows)\n",
++    "\n",
++    "\n",
++    "def serialize_rules(rules:pd.DataFrame) -> list[dict]:\n",
++    "    return [{\"antecedent_items\":sorted(r.antecedents),\"consequent_items\":sorted(r.consequents),\n",
++    "             \"confidence\":float(r.confidence),\"lift\":float(r.lift),\n",
++    "             \"support\":float(r.support),\"joint_count\":int(r.joint_count)}\n",
++    "            for _,r in rules.iterrows()]"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-06",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "clean,audit=clean_groceries(raw)\n",
++    "audit.update({'source':DATA_PROVENANCE,'data_file_sha256':source_sha256})\n",
++    "print(json.dumps(audit,indent=2))\n",
++    "display(clean.head(5))\n",
++    "(ART/'metrics/data_quality_audit.json').write_text(json.dumps(audit,indent=2))\n",
++    "assert not clean.duplicated(['Member_number','Date','itemDescription']).any()\n",
++    "assert clean['Date'].notna().all()"
++   ]
++  },
++  {
++   "cell_type": "markdown",
++   "id": "original-07",
++   "metadata": {},
++   "source": [
++    "## Stage 3 — Transformation\n",
++    "\n",
++    "Turn cleaned purchase lines into **unique-item baskets by member and date**. A basket indicates presence/absence only, not quantity. Chronologically split **whole days** 60%/20%/20% into training, validation and a final untouched test period. Mine itemsets and select thresholds on training/validation; evaluate once on test. Avoid grouping by member alone: that would merge unrelated visits across months."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-08",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "baskets=build_baskets(clean)\n",
++    "train,val,test=chronological_split(baskets,train_frac=.6,val_frac=.2)\n",
++    "counts={'purchase_lines':int(len(raw)),'clean_lines':int(len(clean)),\n",
++    "        'unique_customers':int(clean.Member_number.nunique()),\n",
++    "        'distinct_items':int(clean.itemDescription.nunique()),\n",
++    "        'baskets_total':int(len(baskets)),\n",
++    "        'baskets_train':int(len(train)),'baskets_validation':int(len(val)),'baskets_test':int(len(test)),\n",
++    "        'train_end':str(train.Date.max().date()),'validation_end':str(val.Date.max().date()),\n",
++    "        'test_start':str(test.Date.min().date()),\n",
++    "        'share_single_item_train':float(train.basket_size.eq(1).mean()),\n",
++    "        'mean_basket_size_train':float(train.basket_size.mean())}\n",
++    "print(json.dumps(counts,indent=2))\n",
++    "assert train.Date.max()<val.Date.min()<test.Date.min()\n",
++    "(ART/'metrics/dataset_summary.json').write_text(json.dumps(counts,indent=2))\n",
++    "display(train[['Member_number','Date','basket_size','items']].head(8))"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-09",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "# Training-only descriptive EDA to avoid selecting rules based on test outcomes.\n",
++    "from collections import Counter\n",
++    "train_pop=Counter(i for basket in train['items'] for i in basket)\n",
++    "pop_frame=pd.DataFrame(train_pop.items(),columns=['item','basket_count']).sort_values('basket_count',ascending=False)\n",
++    "pop_frame['basket_support']=pop_frame.basket_count/len(train)\n",
++    "pop_frame.to_csv(ART/'metrics/train_item_popularity.csv',index=False)\n",
++    "fig,axs=plt.subplots(1,2,figsize=(13,5))\n",
++    "q=pop_frame.head(12).sort_values('basket_count')\n",
++    "axs[0].barh(q.item,q.basket_support)\n",
++    "axs[0].set_xlabel('Share of training baskets');axs[0].set_title('Top 12 items by training-basket support')\n",
++    "axs[1].hist(train.basket_size,bins=range(1,int(train.basket_size.max())+2),edgecolor='white')\n",
++    "axs[1].set_xlabel('Distinct items per basket');axs[1].set_ylabel('Number of baskets');axs[1].set_title('Training basket size distribution')\n",
++    "fig.tight_layout();fig.savefig(ART/'figures/training_items_and_basket_sizes.png',dpi=150);plt.show()\n",
++    "print('Train item prevalence');display(pop_frame.head(12))"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-10",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "# Optional co-occurrence illustration, *training period only* (counts, not lift).\n",
++    "items_top=pop_frame.head(10)['item'].tolist()\n",
++    "cooc=np.zeros((len(items_top),len(items_top)),dtype=int)\n",
++    "for basket in train['items']:\n",
++    "    present=[i for i,name in enumerate(items_top) if name in basket]\n",
++    "    for i in present:\n",
++    "        for j in present:cooc[i,j]+=1\n",
++    "fig,ax=plt.subplots(figsize=(9,7));im=ax.imshow(cooc,cmap='Blues')\n",
++    "ax.set_xticks(range(len(items_top)));ax.set_yticks(range(len(items_top)))\n",
++    "ax.set_xticklabels(items_top,rotation=65,ha='right');ax.set_yticklabels(items_top)\n",
++    "ax.set_title('Training co-occurrence counts (not association strength)')\n",
++    "fig.colorbar(im,ax=ax,label='Joint basket count');fig.tight_layout()\n",
++    "fig.savefig(ART/'figures/train_cooccurrence.png',dpi=150);plt.show()"
++   ]
++  },
++  {
++   "cell_type": "markdown",
++   "id": "original-11",
++   "metadata": {},
++   "source": [
++    "## Stage 4 — Data Mining\n",
++    "\n",
++    "**Apriori** finds frequent itemsets using the downward-closure property: if an itemset is frequent, all its subsets must also be frequent. Generate directional rules with **support**, **confidence**, **lift**, and **leverage**. Filters include a minimum observed joint count to avoid chasing rare coincidences. We limit itemsets to 3 products and consequents to one item for interpretability.\n",
++    "\n",
++    "**Rule selection:** Compare candidate support/confidence thresholds using the validation period only. For a transparent offline recommendation proxy, hide one randomly selected item from each multi-item basket and ask whether that item appears in the top 3 recommendations from the observed remainder. This is **not** evidence about customer purchase sequence, promotional impact, or commercial lift."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-12",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "POPULAR=item_popularity(train['items'])\n",
++    "val_examples=hide_one_per_basket(val,seed=SEED)\n",
++    "test_examples=None  # Deliberately unopened until parameters are frozen\n",
++    "print('Validation evaluable multi-item baskets:',len(val_examples))\n",
++    "assert len(val_examples)>0, 'Not enough multi-item validation baskets'\n",
++    "# Keep candidate generation affordable for Colab; support is proportional to training baskets.\n",
++    "MIN_SUPPORT_GRID=[.0015,.003,.005]\n",
++    "MIN_CONF_GRID=[.05,.10,.15]\n",
++    "MIN_LIFT=1.01\n",
++    "MIN_JOINT_COUNT=10\n",
++    "ITEMSET_CACHE={}\n",
++    "search_rows=[]\n",
++    "for min_sup in MIN_SUPPORT_GRID:\n",
++    "    fi=apriori_itemsets(train['items'],min_support=min_sup,max_len=3)\n",
++    "    ITEMSET_CACHE[min_sup]=fi\n",
++    "    for min_conf in MIN_CONF_GRID:\n",
++    "        rules=extract_rules(fi,min_confidence=min_conf,min_lift=MIN_LIFT,min_joint_count=MIN_JOINT_COUNT)\n",
++    "        rule_only=basket_completion_metrics(val_examples,rules,POPULAR,k=3,fallback=False)\n",
++    "        hybrid=basket_completion_metrics(val_examples,rules,POPULAR,k=3,fallback=True)\n",
++    "        search_rows.append({'min_support':min_sup,'min_confidence':min_conf,'n_itemsets':len(fi),\n",
++    "           'n_rules':len(rules),'val_rule_only_hit_at_3':rule_only['hit_at_k'],\n",
++    "           'val_hybrid_hit_at_3':hybrid['hit_at_k'],'val_rule_coverage':rule_only['rule_coverage']})\n",
++    "search=pd.DataFrame(search_rows).sort_values(['val_hybrid_hit_at_3','val_rule_only_hit_at_3','val_rule_coverage','min_support'],ascending=[False,False,False,False]).reset_index(drop=True)\n",
++    "search.to_csv(ART/'metrics/validation_threshold_search.csv',index=False)\n",
++    "display(search)\n",
++    "selection=search.iloc[0]\n",
++    "MIN_SUP=float(selection.min_support); MIN_CONF=float(selection.min_confidence)\n",
++    "frequent=ITEMSET_CACHE[MIN_SUP]\n",
++    "rules=extract_rules(frequent,min_confidence=MIN_CONF,min_lift=MIN_LIFT,min_joint_count=MIN_JOINT_COUNT)\n",
++    "print('Frozen parameters: min_support',MIN_SUP,'min_confidence',MIN_CONF,'min_lift',MIN_LIFT,\n",
++    "      'min_joint_count',MIN_JOINT_COUNT,'rules',len(rules))\n",
++    "assert len(frequent)>0"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-13",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "# Show what was selected *before* opening test period.\n",
++    "ax=search.sort_values(['min_support','min_confidence']).plot(\n",
++    "    x='min_support',y='val_hybrid_hit_at_3',kind='scatter',figsize=(7,4),\n",
++    "    title='Validation hit@3 by Apriori support threshold')\n",
++    "ax.set_xlabel('Minimum training support');ax.set_ylabel('Validation hybrid hit@3')\n",
++    "plt.tight_layout();plt.savefig(ART/'figures/validation_thresholds.png',dpi=150);plt.show()\n",
++    "frequent_export=frequent.drop(columns='itemset')\n",
++    "frequent_export.to_csv(ART/'metrics/frequent_itemsets.csv',index=False)\n",
++    "rule_export=rules.drop(columns=['antecedents','consequents'])\n",
++    "rule_export.to_csv(ART/'metrics/association_rules.csv',index=False)\n",
++    "print('Top discovered training rules (directional)')\n",
++    "display(rule_export.head(15))"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-14",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "# Two complementary views: ranking of lift and confidence/support tradeoffs.\n",
++    "fig,axs=plt.subplots(1,2,figsize=(13,5))\n",
++    "if len(rules):\n",
++    "    top=rules.head(12).copy()\n",
++    "    top['description']=top['antecedent']+' → '+top['consequent']\n",
++    "    axs[0].barh(top.description.iloc[::-1],top.lift.iloc[::-1])\n",
++    "    axs[1].scatter(rules.support,rules.confidence,c=rules.lift,s=35,alpha=.75,cmap='viridis')\n",
++    "else:\n",
++    "    axs[0].text(.1,.5,'No rules passed the selected filters',transform=axs[0].transAxes)\n",
++    "    axs[1].text(.1,.5,'No rules passed the selected filters',transform=axs[1].transAxes)\n",
++    "axs[0].set_title('Top training rules by lift');axs[0].set_xlabel('Lift')\n",
++    "axs[1].set_title('Support versus confidence (color: lift)')\n",
++    "axs[1].set_xlabel('Support');axs[1].set_ylabel('Confidence')\n",
++    "fig.tight_layout();fig.savefig(ART/'figures/rule_strength.png',dpi=150);plt.show()"
++   ]
++  },
++  {
++   "cell_type": "markdown",
++   "id": "original-15",
++   "metadata": {},
++   "source": [
++    "## Stage 5 — Interpretation, Evaluation and Knowledge Presentation\n",
++    "\n",
++    "Freeze the selected itemsets, rules and popularity prior **before** evaluating the final chronologically held-out period. Compare three policies: popularity baseline, rules without fallback, and rules with popularity fallback. Report coverage and the number of eligible multi-item test baskets. Investigate temporal change in support/confidence/lift for the top rules.\n",
++    "\n",
++    "**Interpretation warning:** The hidden item comes from the *same basket* (in no known chronological order). Results measure offline pattern completion, not fraud/churn prediction, future behavior, causality, or revenue impact. A deployment must use real point-of-sale sessions and a controlled A/B test."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-16",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "test_examples=hide_one_per_basket(test,seed=SEED+1)\n",
++    "assert test_examples, 'No eligible test baskets'\n",
++    "rule_only=basket_completion_metrics(test_examples,rules,POPULAR,k=3,fallback=False)\n",
++    "hybrid=basket_completion_metrics(test_examples,rules,POPULAR,k=3,fallback=True)\n",
++    "baseline=basket_completion_metrics(test_examples,[],POPULAR,k=3,fallback=True)\n",
++    "val_base=basket_completion_metrics(val_examples,[],POPULAR,k=3,fallback=True)\n",
++    "print('FROZEN TEST EVALUATION — do not retune based on these results')\n",
++    "comparison=pd.DataFrame([\n",
++    "  {'policy':'Popularity top-3 baseline',**baseline},\n",
++    "  {'policy':'Apriori rules only',**rule_only},\n",
++    "  {'policy':'Apriori rules + popularity fallback',**hybrid}])\n",
++    "display(comparison)\n",
++    "comparison.to_csv(ART/'metrics/test_policy_comparison.csv',index=False)\n",
++    "fig,ax=plt.subplots(figsize=(9,4))\n",
++    "ax.barh(comparison.policy,comparison.hit_at_k)\n",
++    "ax.set_xlim(0,1);ax.set_xlabel('Held-out basket-completion hit@3')\n",
++    "ax.set_title('Frozen rule policy versus popularity baseline (test period)')\n",
++    "fig.tight_layout();fig.savefig(ART/'figures/holdout_policy_comparison.png',dpi=150);plt.show()"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-17",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "stability=holdout_rule_stability(rules,test,top_n=20)\n",
++    "stability.to_csv(ART/'metrics/holdout_rule_stability.csv',index=False)\n",
++    "print('Temporal stability of leading rules, descriptive only')\n",
++    "display(stability.head(12))\n",
++    "if len(stability):\n",
++    "    v=stability.head(12).copy();v['label']=v.antecedent+' → '+v.consequent\n",
++    "    fig,ax=plt.subplots(figsize=(10,5));ix=np.arange(len(v))\n",
++    "    ax.barh(ix-.2,v.train_confidence,height=.38,label='Train')\n",
++    "    ax.barh(ix+.2,v.test_confidence.fillna(0),height=.38,label='Test')\n",
++    "    ax.set_yticks(ix);ax.set_yticklabels(v.label);ax.set_xlabel('Rule confidence')\n",
++    "    ax.set_title('Selected rule confidence: train versus later test period')\n",
++    "    ax.legend();fig.tight_layout();fig.savefig(ART/'figures/temporal_rule_stability.png',dpi=150);plt.show()"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-18",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "summary={\n",
++    "  'project':'KDD Grocery Market Basket Analysis',\n",
++    "  'dataset':'Kaggle heeraldedhia/groceries-dataset',\n",
++    "  'source':DATA_PROVENANCE,'source_sha256':source_sha256,\n",
++    "  'generated_utc':datetime.now(timezone.utc).isoformat(),\n",
++    "  'dataset_counts':counts,'data_quality':audit,\n",
++    "  'frozen_thresholds':{'min_support':MIN_SUP,'min_confidence':MIN_CONF,\n",
++    "        'min_lift':MIN_LIFT,'min_joint_count':MIN_JOINT_COUNT,'max_itemset_length':3},\n",
++    "  'train_n_itemsets':int(len(frequent)),'train_n_rules':int(len(rules)),\n",
++    "  'validation_rule_only_hit_at_3':float(selection.val_rule_only_hit_at_3),\n",
++    "  'validation_hybrid_hit_at_3':float(selection.val_hybrid_hit_at_3),\n",
++    "  'validation_popularity_hit_at_3':float(val_base['hit_at_k']),\n",
++    "  'heldout_policy_metrics':{r.policy:{'n_evaluable_baskets':int(r.n_evaluable_baskets),\n",
++    "                        'hit_at_3':float(r.hit_at_k),'rule_coverage':float(r.rule_coverage)}\n",
++    "                            for _,r in comparison.iterrows()},\n",
++    "  'limitations':['No receipt IDs: member+date is a proxy for a basket',\n",
++    "     'Repeats represent presence, not quantities or spend',\n",
++    "     'No within-basket timestamps or purchase sequence',\n",
++    "     'Test-period offline basket-completion is not an online retail A/B test',\n",
++    "     'Observed co-occurrence does not establish causal uplift',\n",
++    "     'Future distribution changes may reduce stability']}\n",
++    "(ART/'metrics/summary.json').write_text(json.dumps(summary,indent=2,allow_nan=False))\n",
++    "print(json.dumps(summary['heldout_policy_metrics'],indent=2))"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-19",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "# Save portable JSON rule model and train-popularity prior.\n",
++    "bundle={'project':'KDD Grocery Market Basket Analysis','dataset':'Kaggle heeraldedhia/groceries-dataset',\n",
++    "        'generated_utc':summary['generated_utc'], 'thresholds':summary['frozen_thresholds'],\n",
++    "        'items':sorted(train_pop),'popular_items':POPULAR,'rules':serialize_rules(rules),\n",
++    "        'note':'Offline basket-completion model. Not production-ready. Do not infer causal lift.'}\n",
++    "(ART/'models/kdd_rule_bundle.json').write_text(json.dumps(bundle,indent=2))\n",
++    "example=next((items for items in val['items'] if len(items)>=2),None)\n",
++    "if example:\n",
++    "    observed=[sorted(example)[0]]\n",
++    "    print('Sample observed basket:',observed)\n",
++    "    print('Suggested complements:',recommend(observed,bundle['rules'],bundle['popular_items'],k=3))\n",
++    "print('Serialized',len(bundle['rules']),'rules')"
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-20",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "lines=['# KDD — Verified execution result summary','',\n",
++    "       f\"Data source: {DATA_PROVENANCE}\",\n",
++    "       f\"Purchase lines: {counts['purchase_lines']:,}\",\n",
++    "       f\"Reconstructed baskets: {counts['baskets_total']:,}\",\n",
++    "       f\"Train/validation/test: {counts['baskets_train']:,}/{counts['baskets_validation']:,}/{counts['baskets_test']:,}\",\n",
++    "       f\"Selected support/confidence: {MIN_SUP:.4f}/{MIN_CONF:.3f}\",\n",
++    "       f\"Number of mined frequent itemsets: {len(frequent):,}\",\n",
++    "       f\"Number of directional rules: {len(rules):,}\",\n",
++    "       f\"Test evaluable multi-item baskets: {len(test_examples):,}\",'',\n",
++    "       '## Frozen held-out basket-completion metrics','']\n",
++    "for _,r in comparison.iterrows():\n",
++    "    lines.append(f\"- {r.policy}: hit@3={r.hit_at_k:.4f}; rule coverage={r.rule_coverage:.4f}\")\n",
++    "lines += ['', 'These are offline within-basket tests; not observed recommendation click-through, purchase uplift, or revenue.',\n",
++    "          'KDD stages: Selection, Preprocessing, Transformation, Data Mining, Interpretation/Evaluation.']\n",
++    "(ART/'metrics/results_summary.md').write_text('\\n'.join(lines)+'\\n')\n",
++    "print('\\n'.join(lines))"
++   ]
++  },
++  {
++   "cell_type": "markdown",
++   "id": "original-21",
++   "metadata": {},
++   "source": [
++    "### Recommendations and limitations\n",
++    "\n",
++    "- **Prioritize defensible associations:** rank with minimum joint counts and inspect validation stability; avoid quoting lift alone.\n",
++    "- **Test merchandising hypotheses, not causal conclusions:** propose bundles or store-placement tests only after a randomized controlled trial establishes incremental value.\n",
++    "- **Measure real operating constraints:** session coverage, top-N hit-rate, recommendation acceptance, margin, inventory, and opt-outs. Basket-completion is not proof of incremental purchases.\n",
++    "- **Respect temporal drift:** retrain or reevaluate as inventory, seasonality, and customer habits change.\n",
++    "- **Communicate uncertainty:** same-day grouping may merge trips; repeated purchase rows do not give valid quantities; baskets may be highly short and rule coverage limited.\n",
++    "\n",
++    "See `reports/KDD_Report.md`, `reports/Medium_Article_Draft.md` and `reviews/` for detailed methodology, critique questions, and evidence logs."
++   ]
++  },
++  {
++   "cell_type": "markdown",
++   "id": "original-22",
++   "metadata": {},
++   "source": [
++    "## Final manual verification\n",
++    "\n",
++    "- [ ] Confirm the downloaded dataset matches Kaggle Groceries (original ~38,765 purchase rows, 3 columns; check version and SHA).\n",
++    "- [ ] Verify member+date proxy basket and quantify 1-item baskets and duplicate lines.\n",
++    "- [ ] Confirm chronological partitions are disjoint and parameter tuning used validation, not test.\n",
++    "- [ ] Review actual mined rules, minimum counts, and surprising/support-limited results.\n",
++    "- [ ] Inspect held-out hit@3 against popularity baseline and coverage **without further test-set tuning**.\n",
++    "- [ ] Inspect top-rule stability; do not claim revenue lift or genuine sequential recommendation results.\n",
++    "- [ ] Ensure report and Medium draft use this run's actual `summary.json` and figures.\n",
++    "- [ ] Conduct two genuine GPT-5 or Claude critiques per KDD stage; preserve real transcripts and implemented revisions."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "id": "original-23",
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "# Generate a ZIP of real artifacts in the current notebook runtime.\n",
++    "# For Colab, download this after confirming metrics and figures above.\n",
++    "archive=shutil.make_archive('KDD_generated_artifacts','zip',root_dir=ART)\n",
++    "print('Generated:',archive)\n",
++    "print('In Colab Files sidebar, right-click the ZIP and choose Download.')\n",
++    "# Optional separate download code cell:\n",
++    "# from google.colab import files\n",
++    "# files.download('KDD_generated_artifacts.zip')"
++   ]
++  }
++ ],
++ "metadata": {
++  "colab": {
++   "name": "01_KDD_Groceries_Market_Basket.ipynb",
++   "provenance": []
++  },
++  "kernelspec": {
++   "display_name": "Python 3",
++   "language": "python",
++   "name": "python3"
++  },
++  "language_info": {
++   "name": "python"
++  }
++ },
++ "nbformat": 4,
++ "nbformat_minor": 5
++}
+--- Phase_01_V2/reports/KDD_Report.md
++++ Phase_01_V3/reports/KDD_Report.md
+@@ -165,8 +165,8 @@
+ 2. Agrawal, R. and Srikant, R. (1994), *Fast Algorithms for Mining Association Rules*, VLDB.
+ 3. Fayyad, U., Piatetsky-Shapiro, G. and Smyth, P. (1996), *From Data Mining to Knowledge Discovery in Databases*, AI Magazine.
+ 4. scikit-learn / Python / pandas documentation and the included readable implementation `src/kdd_utils.py` for project-specific details.
+-
+-
+-### Review revision Phase_01_Selection V2
+-
+-S1 corrected in original-03: actual direct Kaggle API acquisition recorded, exact original schema/38765 rows and original SHA checked. Phase_01_V2 executed 2/2 real-data cells successfully; acquired hash exactly matches uploaded evidence. S2 decision freeze and exposure remain for the second review. No merchandising effectiveness or causal gain is inferred.
++
++
++### Review revision Phase_01_Selection V2
++
++S1 corrected in original-03: actual direct Kaggle API acquisition recorded, exact original schema/38765 rows and original SHA checked. Phase_01_V2 executed 2/2 real-data cells successfully; acquired hash exactly matches uploaded evidence. S2 decision freeze and exposure remain for the second review. No merchandising effectiveness or causal gain is inferred.
+--- Phase_01_V2/scripts/execute_review.py
++++ Phase_01_V3/scripts/execute_review.py
+@@ -1,49 +1,49 @@
+-"""Execute a phase prefix or complete notebook in a fresh local kernel."""
+-import argparse
+-import json
+-import os
+-import sys
+-import time
+-from pathlib import Path
+-from datetime import datetime, timezone
+-
+-ROOT = Path(__file__).resolve().parents[1]
+-runtime = ROOT.parent / '.review_runtime'
+-if runtime.exists():
+-    sys.path.insert(0, str(runtime))
+-    os.environ['PYTHONPATH'] = str(runtime) + os.pathsep + str(ROOT)
+-    os.environ['JUPYTER_PATH'] = str(runtime / 'share/jupyter')
+-import nbformat
+-from nbclient import NotebookClient
+-
+-parser = argparse.ArgumentParser()
+-parser.add_argument('--stage', required=True)
+-parser.add_argument('--through', type=int, default=23)
+-args = parser.parse_args()
+-output = ROOT / 'validation/review_runs' / args.stage
+-output.mkdir(parents=True, exist_ok=True)
+-os.environ['KDD_ARTIFACT_DIR'] = str(output / 'artifacts')
+-os.environ['KDD_DATA_PATH'] = str(ROOT / 'data/raw/Groceries_dataset.csv')
+-os.environ.pop('KDD_SMOKE_TEST', None)
+-os.environ['MPLBACKEND'] = 'module://matplotlib_inline.backend_inline'
+-book = nbformat.read(ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb', as_version=4)
+-book.cells = book.cells[:args.through+1]
+-status = {'stage': args.stage, 'started_utc': datetime.now(timezone.utc).isoformat(),
+-          'through_original_cell': args.through, 'real_dataset': True,
+-          'environment': 'Local Windows fresh Jupyter kernel; not Google Colab'}
+-started = time.monotonic()
+-try:
+-    nbformat.validate(book)
+-    NotebookClient(book, timeout=1800, kernel_name='python3', resources={'metadata': {'path': str(ROOT)}}).execute()
+-    status['success'] = True
+-except Exception as error:
+-    status['success'] = False
+-    status['error'] = str(error)
+-    raise
+-finally:
+-    status['seconds'] = round(time.monotonic()-started, 3)
+-    status['executed_code_cells'] = sum(c.cell_type == 'code' and c.execution_count is not None for c in book.cells)
+-    status['total_code_cells'] = sum(c.cell_type == 'code' for c in book.cells)
+-    nbformat.write(book, output / 'executed.ipynb')
+-    (output / 'execution_status.json').write_text(json.dumps(status, indent=2), encoding='utf-8')
+-    print(json.dumps({k: v for k, v in status.items() if k != 'error'}, indent=2))
++"""Execute a phase prefix or complete notebook in a fresh local kernel."""
++import argparse
++import json
++import os
++import sys
++import time
++from pathlib import Path
++from datetime import datetime, timezone
++
++ROOT = Path(__file__).resolve().parents[1]
++runtime = ROOT.parent / '.review_runtime'
++if runtime.exists():
++    sys.path.insert(0, str(runtime))
++    os.environ['PYTHONPATH'] = str(runtime) + os.pathsep + str(ROOT)
++    os.environ['JUPYTER_PATH'] = str(runtime / 'share/jupyter')
++import nbformat
++from nbclient import NotebookClient
++
++parser = argparse.ArgumentParser()
++parser.add_argument('--stage', required=True)
++parser.add_argument('--through', type=int, default=23)
++args = parser.parse_args()
++output = ROOT / 'validation/review_runs' / args.stage
++output.mkdir(parents=True, exist_ok=True)
++os.environ['KDD_ARTIFACT_DIR'] = str(output / 'artifacts')
++os.environ['KDD_DATA_PATH'] = str(ROOT / 'data/raw/Groceries_dataset.csv')
++os.environ.pop('KDD_SMOKE_TEST', None)
++os.environ['MPLBACKEND'] = 'module://matplotlib_inline.backend_inline'
++book = nbformat.read(ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb', as_version=4)
++book.cells = book.cells[:args.through+1]
++status = {'stage': args.stage, 'started_utc': datetime.now(timezone.utc).isoformat(),
++          'through_original_cell': args.through, 'real_dataset': True,
++          'environment': 'Local Windows fresh Jupyter kernel; not Google Colab'}
++started = time.monotonic()
++try:
++    nbformat.validate(book)
++    NotebookClient(book, timeout=1800, kernel_name='python3', resources={'metadata': {'path': str(ROOT)}}).execute()
++    status['success'] = True
++except Exception as error:
++    status['success'] = False
++    status['error'] = str(error)
++    raise
++finally:
++    status['seconds'] = round(time.monotonic()-started, 3)
++    status['executed_code_cells'] = sum(c.cell_type == 'code' and c.execution_count is not None for c in book.cells)
++    status['total_code_cells'] = sum(c.cell_type == 'code' for c in book.cells)
++    nbformat.write(book, output / 'executed.ipynb')
++    (output / 'execution_status.json').write_text(json.dumps(status, indent=2), encoding='utf-8')
++    print(json.dumps({k: v for k, v in status.items() if k != 'error'}, indent=2))
+--- Phase_01_V2/validation/review_tools.py
++++ Phase_01_V3/validation/review_tools.py
+@@ -1,96 +1,96 @@
+-"""Traceable review records and source checkpoints; no invented execution results."""
+-from pathlib import Path
+-from datetime import datetime, timezone
+-import hashlib
+-import json
+-import zipfile
+-
+-ROOT = Path(__file__).resolve().parents[1]
+-
+-
+-def checkpoint(name):
+-    dest = ROOT / 'reviews/version_snapshots'
+-    dest.mkdir(exist_ok=True, parents=True)
+-    files = [p for p in ROOT.rglob('*') if p.is_file()
+-             and not any(x in p.parts for x in ['version_snapshots', 'review_runs', '__pycache__', '.pytest_cache', 'data', 'artifacts'])]
+-    with zipfile.ZipFile(dest / f'{name}.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+-        for path in files:
+-            archive.write(path, str(path.relative_to(ROOT)))
+-    manifest = {'timestamp_utc': datetime.now(timezone.utc).isoformat(),
+-                'files': {str(p.relative_to(ROOT)).replace('\\', '/'): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
+-    (dest / f'{name}_manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+-    import difflib
+-    base = name.replace('_V3', '_V2') if name.endswith('_V3') and name.startswith('Phase_') else 'V1_original'
+-    archive_path = dest / f'{base}.zip'
+-    if archive_path.exists():
+-        changes = []
+-        with zipfile.ZipFile(archive_path) as original:
+-            for path in files:
+-                relative = str(path.relative_to(ROOT)).replace('\\', '/')
+-                if path.suffix not in ['.py','.md','.txt','.ipynb'] or relative.startswith('reviews/'):
+-                    continue
+-                before = original.read(relative).decode('utf-8').splitlines(True) if relative in original.namelist() else []
+-                after = path.read_text(encoding='utf-8').splitlines(True)
+-                changes.extend(difflib.unified_diff(before, after, fromfile=base+'/'+relative, tofile=name+'/'+relative))
+-        (dest / f'{name}.diff').write_text(''.join(changes), encoding='utf-8')
+-
+-
+-def critique(phase, round_number, response, score, evidence):
+-    directory = next((ROOT / 'reviews').glob(f'Phase_{phase:02d}_*'))
+-    version = 'V1 original' if round_number == 1 else 'actual implemented V2'
+-    prompt = (directory / 'Critic_Prompt.md').read_text(encoding='utf-8')
+-    instruction = f'Review round {round_number} against {version} for this phase only. Evidence inspected: {evidence}. Identify actual weaknesses and justified corrections. Record actual identity and limits; the expert persona is a review style, not real credentials. Do not optimize on final test outcomes.'
+-    document = f'''# Critique {round_number}: {directory.name} - {version}
+-
+-Reviewer: Codex, GPT-6-based coding agent; exact backend model identifier not exposed. One same-session reviewer, not an independent external model or an assertion of academic credentials.
+-Timestamp UTC: {datetime.now(timezone.utc).isoformat()}
+-Evidence scope: {evidence}. Notebook cell references are original zero-based indexes, retained as stable original-NN IDs after revision.
+-
+-## Exact phase-specific prompt
+-
+-```text
+-{prompt.rstrip()}
+-```
+-
+-## Exact round instruction
+-
+-```text
+-{instruction}
+-```
+-
+-## Actual review response
+-
+-{response}
+-
+-**Overall quality score: {score}/10.** Subjective AI methodological/evidence assessment, not experimentally measured model performance or an assignment grade. No independent reviewer agreement is claimed. This document is the actual structured response authored in this Codex session; it is not a transcript attributed to a different model.
+-'''
+-    (directory / f'critique_v{round_number}.md').write_text(document, encoding='utf-8')
+-
+-
+-def revision(phase, version, text):
+-    directory = next((ROOT / 'reviews').glob(f'Phase_{phase:02d}_*'))
+-    filename = 'revision_v2.md' if version == 2 else 'final_v3.md'
+-    (directory / filename).write_text(f'# {directory.name}: V{version}\n\nTimestamp UTC: {datetime.now(timezone.utc).isoformat()}\nImplementer: Codex (GPT-6-based; exact backend ID unavailable).\n\n{text}\n', encoding='utf-8')
+-    with (ROOT / 'reports/KDD_Report.md').open('a', encoding='utf-8') as report:
+-        report.write(f'\n\n### Review revision {directory.name} V{version}\n\n{text}\n')
+-
+-
+-def notebook():
+-    return json.loads((ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb').read_text(encoding='utf-8'))
+-
+-
+-def save_notebook(book):
+-    for index, cell in enumerate(book['cells']):
+-        cell['id'] = f'original-{index:02d}'
+-        if cell['cell_type'] == 'code':
+-            cell['outputs'] = []
+-            cell['execution_count'] = None
+-    (ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb').write_text(json.dumps(book, indent=1, ensure_ascii=False)+'\n', encoding='utf-8')
+-
+-
+-def set_cell(book, index, text):
+-    book['cells'][index]['source'] = text.splitlines(keepends=True)
+-
+-
+-def cell(book, index):
+-    return ''.join(book['cells'][index]['source'])
++"""Traceable review records and source checkpoints; no invented execution results."""
++from pathlib import Path
++from datetime import datetime, timezone
++import hashlib
++import json
++import zipfile
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def checkpoint(name):
++    dest = ROOT / 'reviews/version_snapshots'
++    dest.mkdir(exist_ok=True, parents=True)
++    files = [p for p in ROOT.rglob('*') if p.is_file()
++             and not any(x in p.parts for x in ['version_snapshots', 'review_runs', '__pycache__', '.pytest_cache', 'data', 'artifacts'])]
++    with zipfile.ZipFile(dest / f'{name}.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
++        for path in files:
++            archive.write(path, str(path.relative_to(ROOT)))
++    manifest = {'timestamp_utc': datetime.now(timezone.utc).isoformat(),
++                'files': {str(p.relative_to(ROOT)).replace('\\', '/'): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
++    (dest / f'{name}_manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
++    import difflib
++    base = name.replace('_V3', '_V2') if name.endswith('_V3') and name.startswith('Phase_') else 'V1_original'
++    archive_path = dest / f'{base}.zip'
++    if archive_path.exists():
++        changes = []
++        with zipfile.ZipFile(archive_path) as original:
++            for path in files:
++                relative = str(path.relative_to(ROOT)).replace('\\', '/')
++                if path.suffix not in ['.py','.md','.txt','.ipynb'] or relative.startswith('reviews/'):
++                    continue
++                before = original.read(relative).decode('utf-8').splitlines(True) if relative in original.namelist() else []
++                after = path.read_text(encoding='utf-8').splitlines(True)
++                changes.extend(difflib.unified_diff(before, after, fromfile=base+'/'+relative, tofile=name+'/'+relative))
++        (dest / f'{name}.diff').write_text(''.join(changes), encoding='utf-8')
++
++
++def critique(phase, round_number, response, score, evidence):
++    directory = next((ROOT / 'reviews').glob(f'Phase_{phase:02d}_*'))
++    version = 'V1 original' if round_number == 1 else 'actual implemented V2'
++    prompt = (directory / 'Critic_Prompt.md').read_text(encoding='utf-8')
++    instruction = f'Review round {round_number} against {version} for this phase only. Evidence inspected: {evidence}. Identify actual weaknesses and justified corrections. Record actual identity and limits; the expert persona is a review style, not real credentials. Do not optimize on final test outcomes.'
++    document = f'''# Critique {round_number}: {directory.name} - {version}
++
++Reviewer: Codex, GPT-6-based coding agent; exact backend model identifier not exposed. One same-session reviewer, not an independent external model or an assertion of academic credentials.
++Timestamp UTC: {datetime.now(timezone.utc).isoformat()}
++Evidence scope: {evidence}. Notebook cell references are original zero-based indexes, retained as stable original-NN IDs after revision.
++
++## Exact phase-specific prompt
++
++```text
++{prompt.rstrip()}
++```
++
++## Exact round instruction
++
++```text
++{instruction}
++```
++
++## Actual review response
++
++{response}
++
++**Overall quality score: {score}/10.** Subjective AI methodological/evidence assessment, not experimentally measured model performance or an assignment grade. No independent reviewer agreement is claimed. This document is the actual structured response authored in this Codex session; it is not a transcript attributed to a different model.
++'''
++    (directory / f'critique_v{round_number}.md').write_text(document, encoding='utf-8')
++
++
++def revision(phase, version, text):
++    directory = next((ROOT / 'reviews').glob(f'Phase_{phase:02d}_*'))
++    filename = 'revision_v2.md' if version == 2 else 'final_v3.md'
++    (directory / filename).write_text(f'# {directory.name}: V{version}\n\nTimestamp UTC: {datetime.now(timezone.utc).isoformat()}\nImplementer: Codex (GPT-6-based; exact backend ID unavailable).\n\n{text}\n', encoding='utf-8')
++    with (ROOT / 'reports/KDD_Report.md').open('a', encoding='utf-8') as report:
++        report.write(f'\n\n### Review revision {directory.name} V{version}\n\n{text}\n')
++
++
++def notebook():
++    return json.loads((ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb').read_text(encoding='utf-8'))
++
++
++def save_notebook(book):
++    for index, cell in enumerate(book['cells']):
++        cell['id'] = f'original-{index:02d}'
++        if cell['cell_type'] == 'code':
++            cell['outputs'] = []
++            cell['execution_count'] = None
++    (ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb').write_text(json.dumps(book, indent=1, ensure_ascii=False)+'\n', encoding='utf-8')
++
++
++def set_cell(book, index, text):
++    book['cells'][index]['source'] = text.splitlines(keepends=True)
++
++
++def cell(book, index):
++    return ''.join(book['cells'][index]['source'])

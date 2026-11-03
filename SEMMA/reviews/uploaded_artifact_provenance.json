@@ -1,0 +1,9 @@
+{
+  "inspected_utc": "2026-11-03T17:59:55.699526+00:00",
+  "archive_sha256": "906d1ffea093323cddd09d55753d7f078687917d3b5e23f09227459d028e7cd8",
+  "dataset_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+  "historical_protocol": "V1 row-count splits; train/validation both include Time=120396",
+  "historical_execution_utc": "2026-11-03T17:51:46.244871+00:00",
+  "test_exposure": "Historical test metrics now observed. Remaining runs are disclosed corrected-protocol replays, not independent clean confirmations. Timestamp-tie correction was recorded in Sample critique before uploaded results were inspected. Test time window is unchanged.",
+  "preservation": "Uploaded bytes remain under reports/generated_artifacts; corrected final results will use canonical artifacts."
+}

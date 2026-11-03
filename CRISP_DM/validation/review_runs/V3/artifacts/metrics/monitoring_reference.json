@@ -1,0 +1,172 @@
+{
+  "required_raw_columns": [
+    "gender",
+    "SeniorCitizen",
+    "Partner",
+    "Dependents",
+    "tenure",
+    "PhoneService",
+    "MultipleLines",
+    "InternetService",
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+    "Contract",
+    "PaperlessBilling",
+    "PaymentMethod",
+    "MonthlyCharges",
+    "TotalCharges"
+  ],
+  "expected_train_feature_columns": [
+    "gender",
+    "SeniorCitizen",
+    "Partner",
+    "Dependents",
+    "tenure",
+    "PhoneService",
+    "MultipleLines",
+    "InternetService",
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+    "Contract",
+    "PaperlessBilling",
+    "PaymentMethod",
+    "MonthlyCharges",
+    "TotalCharges",
+    "ActiveServiceCount"
+  ],
+  "train_churn_prevalence": 0.26532544378698225,
+  "train_numeric_medians": {
+    "tenure": 29.0,
+    "MonthlyCharges": 70.4,
+    "TotalCharges": 1380.1,
+    "SeniorCitizen": 0.0,
+    "ActiveServiceCount": 2.0
+  },
+  "recommended_monitoring": [
+    "schema changes",
+    "null rates",
+    "unseen categories",
+    "score drift",
+    "outreach counts",
+    "eventual label outcomes",
+    "subgroup error"
+  ],
+  "training_categories": {
+    "gender": [
+      "Female",
+      "Male"
+    ],
+    "Partner": [
+      "No",
+      "Yes"
+    ],
+    "Dependents": [
+      "No",
+      "Yes"
+    ],
+    "PhoneService": [
+      "No",
+      "Yes"
+    ],
+    "MultipleLines": [
+      "No",
+      "No phone service",
+      "Yes"
+    ],
+    "InternetService": [
+      "DSL",
+      "Fiber optic",
+      "No"
+    ],
+    "OnlineSecurity": [
+      "No",
+      "No internet service",
+      "Yes"
+    ],
+    "OnlineBackup": [
+      "No",
+      "No internet service",
+      "Yes"
+    ],
+    "DeviceProtection": [
+      "No",
+      "No internet service",
+      "Yes"
+    ],
+    "TechSupport": [
+      "No",
+      "No internet service",
+      "Yes"
+    ],
+    "StreamingTV": [
+      "No",
+      "No internet service",
+      "Yes"
+    ],
+    "StreamingMovies": [
+      "No",
+      "No internet service",
+      "Yes"
+    ],
+    "Contract": [
+      "Month-to-month",
+      "One year",
+      "Two year"
+    ],
+    "PaperlessBilling": [
+      "No",
+      "Yes"
+    ],
+    "PaymentMethod": [
+      "Bank transfer (automatic)",
+      "Credit card (automatic)",
+      "Electronic check",
+      "Mailed check"
+    ]
+  },
+  "train_numeric_missing_rates": {
+    "tenure": 0.0,
+    "MonthlyCharges": 0.0,
+    "TotalCharges": 0.0,
+    "SeniorCitizen": 0.0,
+    "ActiveServiceCount": 0.0
+  },
+  "runtime_versions": {
+    "numpy": "2.4.2",
+    "pandas": "2.3.3",
+    "scipy": "1.17.0",
+    "scikit-learn": "1.8.0",
+    "matplotlib": "3.10.8",
+    "joblib": "1.5.3",
+    "python": "3.14.0"
+  },
+  "training_score_quantiles": {
+    "0": 0.0038893773447399027,
+    "0.1": 0.029396564578696452,
+    "0.25": 0.1064739728244113,
+    "0.5": 0.3934931029201334,
+    "0.75": 0.7054901796475439,
+    "0.9": 0.8374850216350272,
+    "1": 0.9373747893226183
+  },
+  "training_flag_rate": 0.5739644970414202,
+  "reference_scope": "In-sample training distribution for descriptive drift monitoring, not validation performance",
+  "proposed_owners": {
+    "daily_schema_and_batch_quality": "engineering",
+    "weekly_drift_review": "data owner and analyst",
+    "mature_outcomes_and_campaign": "retention lead with compliance"
+  },
+  "response_rules": [
+    "Reject invalid schema/numerics or incompatible model immediately",
+    "Review unknown categories, score shifts and capacity with owners; numerical drift thresholds not yet approved",
+    "Do not auto-retrain; require timestamped data, mature labels, predeclared acceptance, human approval and rollback"
+  ]
+}

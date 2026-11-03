@@ -1,0 +1,134 @@
+[
+  {
+    "phase": 1,
+    "name": "Business_Understanding",
+    "v1_score": 7.0,
+    "issues": [
+      [
+        "High",
+        "B1",
+        "Cell 1 calls the audience manageable; cell 17 maximizes F2 without a capacity constraint. The supplied summary flags 805/1409 customers.",
+        "Define the F2 policy as a research operating point and top-decile ranking as a separate hypothetical queue; do not silently retune."
+      ],
+      [
+        "Medium",
+        "B2",
+        "Cells 1-2 list stakeholders and project targets but no accountable gate owners or cost-benefit decision process.",
+        "Add a decision/ownership table, symbolic cost-benefit assumptions and explicit unmet business-readiness gates."
+      ]
+    ]
+  },
+  {
+    "phase": 2,
+    "name": "Data_Understanding",
+    "v1_score": 6.5,
+    "issues": [
+      [
+        "High",
+        "D1",
+        "Cell 5 checksum is nested in the download branch and required contains only eight columns.",
+        "Hash every input and validate all raw predictor fields, IDs, targets and numeric domains."
+      ],
+      [
+        "Medium",
+        "D2",
+        "Cells 6-9 export types and IQR bounds but omit numeric descriptive statistics, missingness context, field meanings and correlation artifacts.",
+        "Export actual-data descriptive statistics, category counts, missing-total/tenure cross-tab and numeric correlations; explain collinearity."
+      ],
+      [
+        "High",
+        "D3",
+        "Cell 7 uses all labels before cell 12 partitions; cell 20 nevertheless calls test results unbiased.",
+        "Disclose EDA/test exposure; freeze current model design, split and threshold rule. No favorable replacement split."
+      ]
+    ]
+  },
+  {
+    "phase": 3,
+    "name": "Data_Preparation",
+    "v1_score": 7.5,
+    "issues": [
+      [
+        "Medium",
+        "P1",
+        "Cell 12 copies src/churn_features.py; no parity guard exists.",
+        "Test notebook/source feature-function parity and preserve deterministic missing-total handling."
+      ],
+      [
+        "Medium",
+        "P2",
+        "tests/test_features.py does not fit the preprocessing pipeline or exercise deployment schema failures.",
+        "Add training-statistic and unseen-category tests plus finite/invalid input checks without reporting synthetic model quality."
+      ]
+    ]
+  },
+  {
+    "phase": 4,
+    "name": "Modeling",
+    "v1_score": 7.5,
+    "issues": [
+      [
+        "Medium",
+        "M1",
+        "Cell 15 exports only winning mean CV metrics and parameter strings, without dispersion or train diagnostics.",
+        "Export full grid, fold standard deviation and train-versus-CV AP; set error_score=raise and preserve the grid."
+      ],
+      [
+        "Medium",
+        "M2",
+        "Cell 3 prints Python/Pandas only; cell 26 bundle omits dependency versions.",
+        "Save exact runtime/model parameters and dataset hash. Do not claim broad version ranges reproduce the uploaded artifact."
+      ]
+    ]
+  },
+  {
+    "phase": 5,
+    "name": "Evaluation",
+    "v1_score": 6.5,
+    "issues": [
+      [
+        "High",
+        "E1",
+        "Cell 20 says unbiased held-out estimate despite cell 7 full-data EDA and prior reported results.",
+        "Replace that claim and explicitly record prior exposure and frozen-design replay status."
+      ],
+      [
+        "Medium",
+        "E2",
+        "Cells 21-23 save aggregate metrics only; cell 23 skips n<30 rather than reporting them with cautions.",
+        "Save per-row evaluation evidence without IDs, confusion counts, calibration bins, all subgroup denominators and explicit acceptance flags."
+      ],
+      [
+        "Medium",
+        "E3",
+        "Report section 5 gives precise point estimates without sampling intervals.",
+        "Add conditional uncertainty diagnostics without recalibrating or changing the model on test results."
+      ]
+    ]
+  },
+  {
+    "phase": 6,
+    "name": "Deployment",
+    "v1_score": 5.5,
+    "issues": [
+      [
+        "High",
+        "L1",
+        "Both inference entrypoints check column presence only; malformed numbers become missing/imputed and output probabilities lack contract checks.",
+        "Share schema/domain validation and scoring, reject malformed/nonfinite values, validate threshold/classes/output, and handle user-facing parse errors."
+      ],
+      [
+        "Medium",
+        "L2",
+        "app.py uses Path(artifacts/models/...) and CLI uses the same relative string. Uploaded model is under reports/generated_artifacts/models.",
+        "Use project-root-relative resolution with explicit trusted artifact override and test the supplied bundle."
+      ],
+      [
+        "Medium",
+        "L3",
+        "Cell 27 exports medians/prevalence but no category or score reference; bundle lacks runtime metadata.",
+        "Export versioned monitoring reference, unknown-category policy, ownership and rollback gates."
+      ]
+    ]
+  }
+]

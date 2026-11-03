@@ -1,0 +1,55 @@
+{
+  "thresholds": {
+    "min_support": 0.003,
+    "min_confidence": 0.1,
+    "min_lift": 1.01,
+    "min_joint_count": 10,
+    "max_itemset_length": 3
+  },
+  "rules_sha256": "60c4e92f7594cbab332a93cc4333039a5e31fdb17e9b6cf622075942500d0d85",
+  "popularity_sha256": "8107534aeca6c5150e16b92e0d81e383e41585f04cac90901d38c55752c6650b",
+  "source_sha256": "009a65ac0b8d8679b2a3fbc6c491aea307a42ad928f348c5add75e899c9c54fd",
+  "protocol": {
+    "unit": "unique item presence per Member_number and calendar Date; proxy receipt",
+    "date_partition_fractions": [
+      0.6,
+      0.2,
+      0.2
+    ],
+    "max_itemset_length": 3,
+    "support_grid": [
+      0.0015,
+      0.003,
+      0.005
+    ],
+    "confidence_grid": [
+      0.05,
+      0.1,
+      0.15
+    ],
+    "minimum_lift": 1.01,
+    "minimum_joint_count": 10,
+    "k": 3,
+    "validation_mask_seed": 42,
+    "test_mask_seed": 43,
+    "ranking": "confidence * log1p(lift) * sqrt(training joint count); alphabetical product tie break",
+    "selection": "validation hybrid hit@3, rules-only hit@3, coverage, then stronger support; preserve confidence grid order on ties",
+    "comparison": "Popularity only, rules only, and identical rules plus training popularity fallback",
+    "decision": "No demonstrated offline improvement if hybrid does not beat popularity; no online/causal benefit inferred",
+    "test_status": "Uploaded original test metrics already exposed; later runs are fixed-protocol replays, not independent confirmations"
+  },
+  "runtime_versions": {
+    "numpy": "2.4.2",
+    "pandas": "2.3.3",
+    "matplotlib": "3.10.8",
+    "scipy": "1.17.0",
+    "python": "3.14.0"
+  },
+  "n_itemsets": 165,
+  "n_rules": 3,
+  "validation_popularity_hit_at_3": 0.18503649635036495,
+  "validation_hybrid_hit_at_3": 0.18503649635036495,
+  "validation_gain": 0.0,
+  "selection_utc": "2026-11-03T19:51:37.132573+00:00",
+  "full_validation_seconds": 1.449593700002879
+}

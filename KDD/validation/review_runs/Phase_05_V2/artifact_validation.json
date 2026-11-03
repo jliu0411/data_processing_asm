@@ -1,0 +1,25 @@
+{
+  "success": true,
+  "source_hash_matches_original": true,
+  "all_itemsets_verified_by_direct_counts": 165,
+  "all_directional_rule_metrics_verified": 3,
+  "all_masks_recommendations_and_hits_verified": 2757,
+  "popularity_hits": 510,
+  "rule_only_hits": 9,
+  "hybrid_hits": 510,
+  "covered_baskets": 252,
+  "exact_same_hit_vector": true,
+  "same_frozen_selection_as_stage4": true,
+  "matches_original_uploaded_policy_metrics": true,
+  "cli_different_cwd_passed": true,
+  "unknown_item_handling_passed": true,
+  "verified_pngs": [
+    "holdout_policy_comparison.png",
+    "rule_strength.png",
+    "temporal_rule_stability.png",
+    "training_items_and_basket_sizes.png",
+    "train_cooccurrence.png",
+    "validation_thresholds.png"
+  ],
+  "test_status": "Uploaded test exposed before revisions; fixed protocol replay, not independent confirmation"
+}

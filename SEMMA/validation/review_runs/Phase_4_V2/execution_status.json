@@ -1,0 +1,11 @@
+{
+  "stage": "Phase_4_V2",
+  "started_utc": "2026-11-03T18:03:34.252743+00:00",
+  "through_original_cell": 13,
+  "real_dataset": true,
+  "environment": "Local Windows fresh Jupyter kernel; not Google Colab",
+  "success": true,
+  "seconds": 58.915,
+  "executed_code_cells": 9,
+  "total_code_cells": 9
+}

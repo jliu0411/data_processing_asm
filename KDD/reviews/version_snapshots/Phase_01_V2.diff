@@ -1,0 +1,421 @@
+--- V1_original/notebooks/01_KDD_Groceries_Market_Basket.ipynb
++++ Phase_01_V2/notebooks/01_KDD_Groceries_Market_Basket.ipynb
+@@ -2,7 +2,7 @@
+  "cells": [
+   {
+    "cell_type": "markdown",
+-   "id": "54414c11",
++   "id": "original-00",
+    "metadata": {},
+    "source": [
+     "# KDD Project — Discovering Grocery Purchasing Associations\n",
+@@ -19,7 +19,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "44bf83b1",
++   "id": "original-01",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -40,7 +40,7 @@
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "f019f83e",
++   "id": "original-02",
+    "metadata": {},
+    "source": [
+     "## Stage 1 — Selection\n",
+@@ -55,7 +55,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "9b7438d7",
++   "id": "original-03",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -89,12 +89,25 @@
+     "source_sha256=hashlib.sha256(DATA_FILE.read_bytes()).hexdigest()\n",
+     "print('Source:', DATA_PROVENANCE, 'file:',DATA_FILE,'SHA256:',source_sha256)\n",
+     "print('Raw purchase lines:',len(raw),'columns:',list(raw.columns))\n",
+-    "display(raw.head(5))"
++    "display(raw.head(5))\n",
++    "EXPECTED_SOURCE_SHA256='009a65ac0b8d8679b2a3fbc6c491aea307a42ad928f348c5add75e899c9c54fd'\n",
++    "if set(raw.columns)!={'Member_number','Date','itemDescription'} or len(raw)!=38765:\n",
++    "    raise ValueError('Unexpected original Groceries dimensions/schema; audit source version')\n",
++    "if source_sha256 != EXPECTED_SOURCE_SHA256:\n",
++    "    raise ValueError('Input differs from the preserved Kaggle snapshot; verify changed version explicitly')\n",
++    "acquisition_file=DATA_FILE.parent/'acquisition.json'\n",
++    "if acquisition_file.exists():\n",
++    "    acquisition=json.loads(acquisition_file.read_text(encoding='utf-8'))\n",
++    "    if acquisition.get('sha256')==source_sha256:DATA_PROVENANCE=acquisition['method']+'; '+acquisition['url']\n",
++    "source_record={'source':'heeraldedhia/groceries-dataset','method':DATA_PROVENANCE,\n",
++    " 'file':str(DATA_FILE),'sha256':source_sha256,'rows':len(raw),'columns':list(raw.columns),\n",
++    " 'matches_preserved_original':source_sha256==EXPECTED_SOURCE_SHA256}\n",
++    "(ART/'metrics/source_identity.json').write_text(json.dumps(source_record,indent=2),encoding='utf-8')\n"
+    ]
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "ccdb2b2c",
++   "id": "original-04",
+    "metadata": {},
+    "source": [
+     "## Stage 2 — Preprocessing\n",
+@@ -105,7 +118,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "bffeeecb",
++   "id": "original-05",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -352,7 +365,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "0ca943c2",
++   "id": "original-06",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -367,7 +380,7 @@
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "45daed01",
++   "id": "original-07",
+    "metadata": {},
+    "source": [
+     "## Stage 3 — Transformation\n",
+@@ -378,7 +391,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "d2f20aa1",
++   "id": "original-08",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -402,7 +415,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "abc2c812",
++   "id": "original-09",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -425,7 +438,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "d30b8b54",
++   "id": "original-10",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -446,7 +459,7 @@
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "4559c3e5",
++   "id": "original-11",
+    "metadata": {},
+    "source": [
+     "## Stage 4 — Data Mining\n",
+@@ -459,7 +472,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "17405f15",
++   "id": "original-12",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -500,7 +513,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "02801483",
++   "id": "original-13",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -521,7 +534,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "5997cbf2",
++   "id": "original-14",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -543,7 +556,7 @@
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "fb0e9390",
++   "id": "original-15",
+    "metadata": {},
+    "source": [
+     "## Stage 5 — Interpretation, Evaluation and Knowledge Presentation\n",
+@@ -556,7 +569,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "6a235f2f",
++   "id": "original-16",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -583,7 +596,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "bb81b4e5",
++   "id": "original-17",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -604,7 +617,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "9a026140",
++   "id": "original-18",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -636,7 +649,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "fcdfb6a6",
++   "id": "original-19",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -657,7 +670,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "3b98638b",
++   "id": "original-20",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -681,7 +694,7 @@
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "e8d19739",
++   "id": "original-21",
+    "metadata": {},
+    "source": [
+     "### Recommendations and limitations\n",
+@@ -697,7 +710,7 @@
+   },
+   {
+    "cell_type": "markdown",
+-   "id": "f19f92cb",
++   "id": "original-22",
+    "metadata": {},
+    "source": [
+     "## Final manual verification\n",
+@@ -715,7 +728,7 @@
+   {
+    "cell_type": "code",
+    "execution_count": null,
+-   "id": "54c0d0a5",
++   "id": "original-23",
+    "metadata": {},
+    "outputs": [],
+    "source": [
+--- V1_original/reports/KDD_Report.md
++++ Phase_01_V2/reports/KDD_Report.md
+@@ -165,3 +165,8 @@
+ 2. Agrawal, R. and Srikant, R. (1994), *Fast Algorithms for Mining Association Rules*, VLDB.
+ 3. Fayyad, U., Piatetsky-Shapiro, G. and Smyth, P. (1996), *From Data Mining to Knowledge Discovery in Databases*, AI Magazine.
+ 4. scikit-learn / Python / pandas documentation and the included readable implementation `src/kdd_utils.py` for project-specific details.
++
++
++### Review revision Phase_01_Selection V2
++
++S1 corrected in original-03: actual direct Kaggle API acquisition recorded, exact original schema/38765 rows and original SHA checked. Phase_01_V2 executed 2/2 real-data cells successfully; acquired hash exactly matches uploaded evidence. S2 decision freeze and exposure remain for the second review. No merchandising effectiveness or causal gain is inferred.
+--- V1_original/scripts/execute_review.py
++++ Phase_01_V2/scripts/execute_review.py
+@@ -0,0 +1,49 @@
++"""Execute a phase prefix or complete notebook in a fresh local kernel."""
++import argparse
++import json
++import os
++import sys
++import time
++from pathlib import Path
++from datetime import datetime, timezone
++
++ROOT = Path(__file__).resolve().parents[1]
++runtime = ROOT.parent / '.review_runtime'
++if runtime.exists():
++    sys.path.insert(0, str(runtime))
++    os.environ['PYTHONPATH'] = str(runtime) + os.pathsep + str(ROOT)
++    os.environ['JUPYTER_PATH'] = str(runtime / 'share/jupyter')
++import nbformat
++from nbclient import NotebookClient
++
++parser = argparse.ArgumentParser()
++parser.add_argument('--stage', required=True)
++parser.add_argument('--through', type=int, default=23)
++args = parser.parse_args()
++output = ROOT / 'validation/review_runs' / args.stage
++output.mkdir(parents=True, exist_ok=True)
++os.environ['KDD_ARTIFACT_DIR'] = str(output / 'artifacts')
++os.environ['KDD_DATA_PATH'] = str(ROOT / 'data/raw/Groceries_dataset.csv')
++os.environ.pop('KDD_SMOKE_TEST', None)
++os.environ['MPLBACKEND'] = 'module://matplotlib_inline.backend_inline'
++book = nbformat.read(ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb', as_version=4)
++book.cells = book.cells[:args.through+1]
++status = {'stage': args.stage, 'started_utc': datetime.now(timezone.utc).isoformat(),
++          'through_original_cell': args.through, 'real_dataset': True,
++          'environment': 'Local Windows fresh Jupyter kernel; not Google Colab'}
++started = time.monotonic()
++try:
++    nbformat.validate(book)
++    NotebookClient(book, timeout=1800, kernel_name='python3', resources={'metadata': {'path': str(ROOT)}}).execute()
++    status['success'] = True
++except Exception as error:
++    status['success'] = False
++    status['error'] = str(error)
++    raise
++finally:
++    status['seconds'] = round(time.monotonic()-started, 3)
++    status['executed_code_cells'] = sum(c.cell_type == 'code' and c.execution_count is not None for c in book.cells)
++    status['total_code_cells'] = sum(c.cell_type == 'code' for c in book.cells)
++    nbformat.write(book, output / 'executed.ipynb')
++    (output / 'execution_status.json').write_text(json.dumps(status, indent=2), encoding='utf-8')
++    print(json.dumps({k: v for k, v in status.items() if k != 'error'}, indent=2))
+--- V1_original/validation/review_tools.py
++++ Phase_01_V2/validation/review_tools.py
+@@ -0,0 +1,96 @@
++"""Traceable review records and source checkpoints; no invented execution results."""
++from pathlib import Path
++from datetime import datetime, timezone
++import hashlib
++import json
++import zipfile
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def checkpoint(name):
++    dest = ROOT / 'reviews/version_snapshots'
++    dest.mkdir(exist_ok=True, parents=True)
++    files = [p for p in ROOT.rglob('*') if p.is_file()
++             and not any(x in p.parts for x in ['version_snapshots', 'review_runs', '__pycache__', '.pytest_cache', 'data', 'artifacts'])]
++    with zipfile.ZipFile(dest / f'{name}.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
++        for path in files:
++            archive.write(path, str(path.relative_to(ROOT)))
++    manifest = {'timestamp_utc': datetime.now(timezone.utc).isoformat(),
++                'files': {str(p.relative_to(ROOT)).replace('\\', '/'): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
++    (dest / f'{name}_manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
++    import difflib
++    base = name.replace('_V3', '_V2') if name.endswith('_V3') and name.startswith('Phase_') else 'V1_original'
++    archive_path = dest / f'{base}.zip'
++    if archive_path.exists():
++        changes = []
++        with zipfile.ZipFile(archive_path) as original:
++            for path in files:
++                relative = str(path.relative_to(ROOT)).replace('\\', '/')
++                if path.suffix not in ['.py','.md','.txt','.ipynb'] or relative.startswith('reviews/'):
++                    continue
++                before = original.read(relative).decode('utf-8').splitlines(True) if relative in original.namelist() else []
++                after = path.read_text(encoding='utf-8').splitlines(True)
++                changes.extend(difflib.unified_diff(before, after, fromfile=base+'/'+relative, tofile=name+'/'+relative))
++        (dest / f'{name}.diff').write_text(''.join(changes), encoding='utf-8')
++
++
++def critique(phase, round_number, response, score, evidence):
++    directory = next((ROOT / 'reviews').glob(f'Phase_{phase:02d}_*'))
++    version = 'V1 original' if round_number == 1 else 'actual implemented V2'
++    prompt = (directory / 'Critic_Prompt.md').read_text(encoding='utf-8')
++    instruction = f'Review round {round_number} against {version} for this phase only. Evidence inspected: {evidence}. Identify actual weaknesses and justified corrections. Record actual identity and limits; the expert persona is a review style, not real credentials. Do not optimize on final test outcomes.'
++    document = f'''# Critique {round_number}: {directory.name} - {version}
++
++Reviewer: Codex, GPT-6-based coding agent; exact backend model identifier not exposed. One same-session reviewer, not an independent external model or an assertion of academic credentials.
++Timestamp UTC: {datetime.now(timezone.utc).isoformat()}
++Evidence scope: {evidence}. Notebook cell references are original zero-based indexes, retained as stable original-NN IDs after revision.
++
++## Exact phase-specific prompt
++
++```text
++{prompt.rstrip()}
++```
++
++## Exact round instruction
++
++```text
++{instruction}
++```
++
++## Actual review response
++
++{response}
++
++**Overall quality score: {score}/10.** Subjective AI methodological/evidence assessment, not experimentally measured model performance or an assignment grade. No independent reviewer agreement is claimed. This document is the actual structured response authored in this Codex session; it is not a transcript attributed to a different model.
++'''
++    (directory / f'critique_v{round_number}.md').write_text(document, encoding='utf-8')
++
++
++def revision(phase, version, text):
++    directory = next((ROOT / 'reviews').glob(f'Phase_{phase:02d}_*'))
++    filename = 'revision_v2.md' if version == 2 else 'final_v3.md'
++    (directory / filename).write_text(f'# {directory.name}: V{version}\n\nTimestamp UTC: {datetime.now(timezone.utc).isoformat()}\nImplementer: Codex (GPT-6-based; exact backend ID unavailable).\n\n{text}\n', encoding='utf-8')
++    with (ROOT / 'reports/KDD_Report.md').open('a', encoding='utf-8') as report:
++        report.write(f'\n\n### Review revision {directory.name} V{version}\n\n{text}\n')
++
++
++def notebook():
++    return json.loads((ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb').read_text(encoding='utf-8'))
++
++
++def save_notebook(book):
++    for index, cell in enumerate(book['cells']):
++        cell['id'] = f'original-{index:02d}'
++        if cell['cell_type'] == 'code':
++            cell['outputs'] = []
++            cell['execution_count'] = None
++    (ROOT / 'notebooks/01_KDD_Groceries_Market_Basket.ipynb').write_text(json.dumps(book, indent=1, ensure_ascii=False)+'\n', encoding='utf-8')
++
++
++def set_cell(book, index, text):
++    book['cells'][index]['source'] = text.splitlines(keepends=True)
++
++
++def cell(book, index):
++    return ''.join(book['cells'][index]['source'])
+--- V1_original/reports/generated_artifacts/metrics/results_summary.md
++++ Phase_01_V2/reports/generated_artifacts/metrics/results_summary.md
+@@ -0,0 +1,19 @@
++# KDD — Verified execution result summary
++
++Data source: Kaggle heeraldedhia/groceries-dataset
++Purchase lines: 38,765
++Reconstructed baskets: 14,963
++Train/validation/test: 9,399/2,771/2,793
++Selected support/confidence: 0.0030/0.100
++Number of mined frequent itemsets: 165
++Number of directional rules: 3
++Test evaluable multi-item baskets: 2,757
++
++## Frozen held-out basket-completion metrics
++
++- Popularity top-3 baseline: hit@3=0.1850; rule coverage=0.0000
++- Apriori rules only: hit@3=0.0033; rule coverage=0.0914
++- Apriori rules + popularity fallback: hit@3=0.1850; rule coverage=0.0914
++
++These are offline within-basket tests; not observed recommendation click-through, purchase uplift, or revenue.
++KDD stages: Selection, Preprocessing, Transformation, Data Mining, Interpretation/Evaluation.

@@ -1,0 +1,14 @@
+# Observed direct versions; Python 3.14.0; local replay, not a Colab lock
+numpy==2.4.2
+pandas==2.3.3
+scipy==1.17.0
+scikit-learn==1.8.0
+matplotlib==3.10.8
+joblib==1.5.3
+seaborn==0.13.2
+streamlit==1.54.0
+pytest==9.1.1
+nbformat==5.11.1
+nbclient==0.11.0
+ipykernel==7.4.0
+ipython==9.18.1

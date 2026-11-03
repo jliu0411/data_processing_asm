@@ -1,0 +1,34 @@
+{
+  "conditional_binomial_precision_95pct": [
+    0.639884758007587,
+    0.8517109722037493
+  ],
+  "conditional_binomial_recall_95pct": [
+    0.5902166511126432,
+    0.80619071553584
+  ],
+  "caveat": "Exact binomial intervals assume independent cases; transactions may be dependent and this dataset spans just two days.",
+  "conditional_ranking_bootstrap": {
+    "draws": 500,
+    "seed": 42,
+    "method": "IID paired-row percentile bootstrap with fixed fitted model/threshold, reranked top-k; does not capture card dependence, training/selection variability or future drift",
+    "intervals": {
+      "average_precision": {
+        "lower_95": 0.6265362736848673,
+        "upper_95": 0.8517152358046136
+      },
+      "precision_at_top_0_5_percent": {
+        "lower_95": 0.1649122807017544,
+        "upper_95": 0.27903508771929814
+      },
+      "recall_at_top_0_5_percent": {
+        "lower_95": 0.7703754984492689,
+        "upper_95": 0.922077922077922
+      },
+      "lift_at_top_0_5_percent": {
+        "lower_95": 153.97238295672724,
+        "upper_95": 184.2926406926407
+      }
+    }
+  }
+}

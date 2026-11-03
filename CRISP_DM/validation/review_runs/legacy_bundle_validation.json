@@ -1,0 +1,22 @@
+{
+  "success": true,
+  "python": "3.13.14",
+  "sklearn": "1.6.1",
+  "numpy": "2.2.6",
+  "pandas": "2.3.3",
+  "model_sha256": "768254cd50fc358a6938072844740468eb7ef12943f3536cba5f99fd677dd4de",
+  "three_sample_predictions_match": true,
+  "all_1409_test_metrics_match": true,
+  "metrics": {
+    "accuracy": 0.6586231369765791,
+    "precision": 0.4335403726708075,
+    "recall": 0.9331550802139037,
+    "f1": 0.5920271416454622,
+    "f2": 0.7583659278574533,
+    "roc_auc": 0.8426748301428608,
+    "average_precision": 0.6333574108320968,
+    "brier": 0.16766633163606467,
+    "positive_predictions": 805
+  },
+  "scope": "Original upload unchanged; matching sklearn runtime only; not proof of compatibility with 1.8.0"
+}

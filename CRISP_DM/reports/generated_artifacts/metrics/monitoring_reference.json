@@ -1,0 +1,62 @@
+{
+  "required_raw_columns": [
+    "gender",
+    "SeniorCitizen",
+    "Partner",
+    "Dependents",
+    "tenure",
+    "PhoneService",
+    "MultipleLines",
+    "InternetService",
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+    "Contract",
+    "PaperlessBilling",
+    "PaymentMethod",
+    "MonthlyCharges",
+    "TotalCharges"
+  ],
+  "expected_train_feature_columns": [
+    "gender",
+    "SeniorCitizen",
+    "Partner",
+    "Dependents",
+    "tenure",
+    "PhoneService",
+    "MultipleLines",
+    "InternetService",
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+    "Contract",
+    "PaperlessBilling",
+    "PaymentMethod",
+    "MonthlyCharges",
+    "TotalCharges",
+    "ActiveServiceCount"
+  ],
+  "train_churn_prevalence": 0.26532544378698225,
+  "train_numeric_medians": {
+    "tenure": 29.0,
+    "MonthlyCharges": 70.4,
+    "TotalCharges": 1380.1,
+    "SeniorCitizen": 0.0,
+    "ActiveServiceCount": 2.0
+  },
+  "recommended_monitoring": [
+    "schema changes",
+    "null rates",
+    "unseen categories",
+    "score drift",
+    "outreach counts",
+    "eventual label outcomes",
+    "subgroup error"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+  "matches_observed_mirror": true,
+  "custom_path": true,
+  "smoke_test": false,
+  "path": "C:\\Users\\James\\OneDrive\\Desktop\\vscode files\\data_processing_asm\\SEMMA\\data\\raw\\creditcard.csv",
+  "source": "https://storage.googleapis.com/download.tensorflow.org/data/creditcard.csv"
+}

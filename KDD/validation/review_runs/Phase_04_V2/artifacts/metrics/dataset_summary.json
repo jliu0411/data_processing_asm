@@ -1,0 +1,15 @@
+{
+  "purchase_lines": 38765,
+  "clean_lines": 38006,
+  "unique_customers": 3898,
+  "distinct_items": 167,
+  "baskets_total": 14963,
+  "baskets_train": 9399,
+  "baskets_validation": 2771,
+  "baskets_test": 2793,
+  "train_end": "2015-03-13",
+  "validation_end": "2015-08-05",
+  "test_start": "2015-08-06",
+  "share_single_item_train": 0.014682413022661985,
+  "mean_basket_size_train": 2.3438663687626344
+}

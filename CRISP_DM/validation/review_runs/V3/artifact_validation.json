@@ -1,0 +1,59 @@
+{
+  "stage": "V3",
+  "metrics_recomputed": true,
+  "confusion_matrix": [
+    [
+      579,
+      456
+    ],
+    [
+      25,
+      349
+    ]
+  ],
+  "all_metric_deltas_vs_uploaded": {
+    "accuracy": 0.0,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "f2": 0.0,
+    "roc_auc": 0.0,
+    "average_precision": 0.0,
+    "brier": 1.4155343563970746e-15,
+    "positive_predictions": 0.0
+  },
+  "bundle_checks": {
+    "replayed": {
+      "load_and_score": true,
+      "numeric_rejection": true,
+      "unknown_category": true,
+      "direct_prediction_equivalence": true,
+      "sha256": "565543365c6fc6095d8ac21d6f0d679237169c108767a9564ad74a187915d3d0"
+    },
+    "uploaded": {
+      "load_and_score": false,
+      "error": "AttributeError: module 'sklearn.compose._column_transformer' has no attribute '_RemainderColsList'"
+    }
+  },
+  "warnings": {
+    "replayed": [],
+    "uploaded": [
+      "Trying to unpickle estimator SimpleImputer from version 1.6.1 when using version 1.8.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:\nhttps://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations",
+      "Trying to unpickle estimator StandardScaler from version 1.6.1 when using version 1.8.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:\nhttps://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations",
+      "Trying to unpickle estimator Pipeline from version 1.6.1 when using version 1.8.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:\nhttps://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations",
+      "Trying to unpickle estimator SimpleImputer from version 1.6.1 when using version 1.8.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:\nhttps://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations",
+      "Trying to unpickle estimator OneHotEncoder from version 1.6.1 when using version 1.8.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:\nhttps://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations",
+      "Trying to unpickle estimator Pipeline from version 1.6.1 when using version 1.8.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:\nhttps://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations"
+    ]
+  },
+  "cli_passed": true,
+  "figure_files_verified": [
+    "eda_overview.png",
+    "numeric_correlations.png",
+    "permutation_importance.png",
+    "test_calibration.png",
+    "test_model_diagnostics.png",
+    "threshold_validation.png"
+  ],
+  "test_exposure": "Reproducibility replay; not fresh evaluation"
+}

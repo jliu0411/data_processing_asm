@@ -1,0 +1,9 @@
+{
+  "dataset_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+  "dataset_rows": 284807,
+  "fraud_count": 492,
+  "explore_sample_rows": 25000,
+  "explore_sample_frauds": 47,
+  "sampling_seed": 42,
+  "source_url": "https://storage.googleapis.com/download.tensorflow.org/data/creditcard.csv"
+}

@@ -1,0 +1,23 @@
+{
+  "success": true,
+  "stage": "Phase_5_V3",
+  "metrics_recomputed": true,
+  "same_frozen_selection_as_Model_V3": true,
+  "real_rows": 284807,
+  "real_fraud_labels": 492,
+  "test_rows": 56962,
+  "loaded_all_test_scores_match": true,
+  "sample_inference_match": true,
+  "invalid_input_rejected": true,
+  "cli_from_different_cwd_passed": true,
+  "verified_pngs": [
+    "explore_overview.png",
+    "model_selection.png",
+    "test_calibration.png",
+    "test_diagnostics.png"
+  ],
+  "uploaded_bundle_current_runtime": "ValueError: Model requires matching sklearn 1.6.1; do not patch pickle internals",
+  "dataset_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89",
+  "model_sha256": "7078dc36e6ec245f9e63ee51b2b7ed6e7d2ab7b2f4e2593f6ee1d220cd57eb8c",
+  "test_status": "Previously exposed test window; corrected fixed protocol, not clean independent evaluation"
+}
