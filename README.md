@@ -19,7 +19,7 @@ This project uses the **Cross-Industry Standard Process for Data Mining (CRISP-D
 The six phases are Business Understanding, Data Understanding, Data Preparation, Modeling, Evaluation, and Deployment.
 
 - **Google Colab Notebook:** [`CRISP_DM/notebooks/`](CRISP_DM/notebooks/)
-- **Medium Article PDF:** https://medium.com/@normalbee10/predicting-customer-churn-with-machine-learning-an-end-to-end-crisp-dm-case-study-c58e306a8c06?postPublishedType=initial
+- **Medium Article:** https://medium.com/@normalbee10/predicting-customer-churn-with-machine-learning-an-end-to-end-crisp-dm-case-study-c58e306a8c06?postPublishedType=initial
 - **YouTube Walkthrough:** https://youtu.be/HzUc1EBgUb8
 
 ## 2. SEMMA — Credit Card Fraud Detection
@@ -29,7 +29,7 @@ This project uses the **SEMMA** methodology to identify fraudulent credit card t
 The five phases are Sample, Explore, Modify, Model, and Assess.
 
 - **Google Colab Notebook:** [`SEMMA/notebooks/`](SEMMA/notebooks/)
-- **Medium Article PDF:** https://medium.com/@normalbee10/finding-fraud-in-a-sea-of-legitimate-payments-a-semma-machine-learning-case-study-8871425fe587?postPublishedType=initial
+- **Medium Article:** https://medium.com/@normalbee10/finding-fraud-in-a-sea-of-legitimate-payments-a-semma-machine-learning-case-study-8871425fe587?postPublishedType=initial
 - **YouTube Walkthrough:** https://youtu.be/0aqNxdI1DdQ
 
 ## 3. KDD — Grocery Market Basket Analysis
@@ -39,7 +39,7 @@ This project uses the **Knowledge Discovery in Databases (KDD)** methodology to 
 The five stages are Selection, Preprocessing, Transformation, Data Mining, and Interpretation/Evaluation.
 
 - **Google Colab Notebook:** [`KDD/notebooks/`](KDD/notebooks/)
-- **Medium Article PDF:** [`KDD/reports/`](KDD/reports/)
+- **Medium Article:** https://medium.com/@normalbee10/what-grocery-shopping-baskets-can-teach-us-a-five-stage-kdd-and-apriori-case-study-3a5ed1c2d4f4?postPublishedType=initial
 - **YouTube Walkthrough:** https://youtu.be/4wbKdgdRcfI
 
 ---
