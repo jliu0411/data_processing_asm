@@ -29,7 +29,7 @@ This project uses the **SEMMA** methodology to identify fraudulent credit card t
 The five phases are Sample, Explore, Modify, Model, and Assess.
 
 - **Google Colab Notebook:** [`SEMMA/notebooks/`](SEMMA/notebooks/)
-- **Medium Article PDF:** [`SEMMA/reports/`](SEMMA/reports/)
+- **Medium Article PDF:** https://medium.com/@normalbee10/finding-fraud-in-a-sea-of-legitimate-payments-a-semma-machine-learning-case-study-8871425fe587?postPublishedType=initial
 - **YouTube Walkthrough:** https://youtu.be/0aqNxdI1DdQ
 
 ## 3. KDD — Grocery Market Basket Analysis
