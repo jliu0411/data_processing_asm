@@ -19,7 +19,7 @@ This project uses the **Cross-Industry Standard Process for Data Mining (CRISP-D
 The six phases are Business Understanding, Data Understanding, Data Preparation, Modeling, Evaluation, and Deployment.
 
 - **Google Colab Notebook:** [`CRISP_DM/notebooks/`](CRISP_DM/notebooks/)
-- **Medium Article PDF:** [`CRISP_DM/reports/`](CRISP_DM/reports/)
+- **Medium Article PDF:** https://medium.com/@normalbee10/predicting-customer-churn-with-machine-learning-an-end-to-end-crisp-dm-case-study-c58e306a8c06?postPublishedType=initial
 - **YouTube Walkthrough:** https://youtu.be/HzUc1EBgUb8
 
 ## 2. SEMMA — Credit Card Fraud Detection
